@@ -70,8 +70,9 @@ function useStay() {
   useEffect(() => {
     playing = true;
     stayAwake();
-    history.pushState({ in: 1 }, '');
-    const back = () => { history.pushState({ in: 1 }, ''); toast('要离开，请点右上角的菜单'); };
+    const push = () => { try { history.pushState({ in: 1 }, ''); } catch (e) { /* 有的网页环境不让用，就算了 */ } };
+    push();
+    const back = () => { push(); toast('要离开，请点右上角的菜单'); };
     addEventListener('popstate', back);
     return () => { playing = false; removeEventListener('popstate', back); if (awake) { awake.release().catch(() => {}); awake = null; } if (film) { film.disable(); film = null; } };
   }, []);
@@ -176,10 +177,12 @@ function SoloScreen({ first, leave, setup }) {
 // ---------- 总入口 ----------
 const Plain = ({ night, children }) => { useCloth(night, false); return children; };
 
-function App() {
+let place = 'home'; // 现在在哪一页，网页自动更新以后好回到原处
+
+function App({ back }) {
   const code = (/[?&]r=(\d{4})/.exec(location.search) || [])[1] || '';
   const [mode, setMode] = useState(''); // server：有房间服务器；solo：只有这个网页
-  const [page, setPage] = useState(() => { const r = store.get('room', null); return r && (!code || code === r.r) ? { k: 'room', id: r } : code ? { k: 'join' } : { k: 'home' }; });
+  const [page, setPage] = useState(() => { const r = store.get('room', null); if (back === 'solo' && savedSolo()) return { k: 'solo', g: savedSolo() }; if (back === 'setup') return { k: 'setup' }; return r && (!code || code === r.r) ? { k: 'room', id: r } : code ? { k: 'join' } : { k: 'home' }; });
   const [sheet, setSheet] = useState('');
   const [note, setNote] = useState('');
   useEffect(() => {
@@ -198,6 +201,7 @@ function App() {
       enter({ r: d.r, t: d.t });
     } catch (e) { toast(e.message); }
   };
+  place = page.k;
   let body;
   if (page.k === 'room') body = html`<${RoomScreen} key=${page.id.t} id=${page.id} leave=${home} />`;
   else if (page.k === 'join') body = html`<${Plain} night><${Join} code=${code} onIn=${enter} onBack=${home} /></${Plain}>`;
@@ -214,5 +218,17 @@ function App() {
 }
 
 const root = document.getElementById('app');
-root.textContent = '';
-render(html`<${App} />`, root);
+let booted = false;
+const boot = d => {
+  if (booted) return;
+  booted = true;
+  root.textContent = '';
+  render(html`<${App} back=${d && d.place} />`, root);
+};
+// 在 Claude 里打开时，网页更新会自动刷新，这里记住刚才在哪一页
+const hot = window.claude && window.claude.hot;
+if (hot && hot.ready) {
+  hot.snapshot(() => ({ place }));
+  hot.ready(boot);
+  setTimeout(boot, 1500);
+} else boot(hot && hot.data);

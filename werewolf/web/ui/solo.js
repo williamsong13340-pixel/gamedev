@@ -25,12 +25,12 @@ export function SoloSetup({ onStart, onBack }) {
   const [sheet, setSheet] = useState(false);
   const change = p => { try { const c = configure(cfg, p); setCfg(c); store.set('solo.cfg', c); } catch (e) { toast(e.message); } };
   const bad = cfg.board === 'random' ? '' : checkDeck(cfg.roles, cfg.n);
-  const start = () => { store.set('solo.names', names); onStart(deal(cfg, names.map(x => (x || '').trim()))); };
+  const start = () => { onStart(deal(cfg, names.map(x => (x || '').trim()))); };
   return html`<main class="page">
     <header class="top"><button class="back" onClick=${onBack}>返回</button><h1>一部手机玩</h1></header>
     <p class="lead">手机放在桌子中间当法官。夜里所有人闭眼，叫到谁，谁就睁眼在手机上点。</p>
     <section class="names"><h2>按座位顺序写名字</h2><p class="hint">不写也能玩，只用号码。</p>
-      <div>${Array.from({ length: cfg.n }, (_, i) => html`<label key=${i}><span class="no"><${SeatArt} /><b>${i + 1}</b></span><input maxlength="8" autocomplete="off" aria-label=${`${i + 1} 号的名字`} value=${names[i] || ''} onInput=${e => { const a = [...names]; a[i] = e.target.value; setNames(a); }} /></label>`)}</div></section>
+      <div>${Array.from({ length: cfg.n }, (_, i) => html`<label key=${i}><span class="no"><${SeatArt} /><b>${i + 1}</b></span><input maxlength="8" autocomplete="off" aria-label=${`${i + 1} 号的名字`} value=${names[i] || ''} onInput=${e => { const a = [...names]; a[i] = e.target.value; setNames(a); store.set('solo.names', a); }} /></label>`)}</div></section>
     <${BoardCard} cfg=${cfg} onOpen=${() => setSheet(true)} />
     ${bad && html`<p class="hint">${bad}</p>`}
     <button class="btn wide" disabled=${!!bad} onClick=${start}>发牌，开始</button>
