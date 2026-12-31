@@ -1,0 +1,12 @@
+{
+  "name": "werewolf-judge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "六人狼人杀：手机当法官，朋友扫码就能玩",
+  "type": "module",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/"
+  }
+}

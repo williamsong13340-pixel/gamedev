@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>hub</title>
+<!-- 只给安卓 App 用：在看不见的网页里运行房间程序，由 App 转发手机们的请求 -->
+<script type="module">
+import { createHub } from './core/hub.js';
+const hub = createHub({ maxRooms: 20 });
+try { hub.load(JSON.parse(localStorage.getItem('hub') || 'null')); } catch (e) { console.error(e); }
+let saved = 0;
+const save = () => { try { localStorage.setItem('hub', JSON.stringify(hub.dump())); } catch (e) { console.error(e); } };
+window.hubRequest = (id, method, path, query, body) => {
+  let q = {}, b = {};
+  try { q = JSON.parse(query || '{}'); b = JSON.parse(body || '{}'); } catch (e) { Native.reply(id, 400, '{"err":"格式不对"}'); return; }
+  hub.handle({ method, path, query: q, body: b }, (status, data) => Native.reply(id, status, JSON.stringify(data)));
+};
+window.hubTick = () => { hub.tick(); const t = Date.now(); if (t - saved > 1500) { saved = t; save(); } };
+Native.ready();
+</script>
