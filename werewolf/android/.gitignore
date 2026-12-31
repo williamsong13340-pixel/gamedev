@@ -1,0 +1,11 @@
+# 打包结果、签名钥匙和下载的工具包都不进仓库
+/out/
+*.apk
+*.idsig
+*.jks
+*.keystore
+*.p12
+*.jar
+*.class
+*.dex
+__pycache__/

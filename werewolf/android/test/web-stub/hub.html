@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8"><title>hub</title>
+<script>
+// 按约定写的假 hub，只用来测试外壳
+const later = [];
+window.hubRequest = (id, method, path, queryJson, bodyJson) => {
+  const query = JSON.parse(queryJson);
+  if (path === '/api/echo') {
+    return Native.reply(id, 200, JSON.stringify({ method, path, query, body: JSON.parse(bodyJson) }));
+  }
+  if (path === '/api/wait') return later.push({ id, at: Date.now() + Number(query.ms) });
+  if (path === '/api/never') return;
+  if (path === '/api/crash') throw new Error('故意出错');
+  Native.reply(id, 404, '{"err":"没有这个接口"}');
+};
+window.hubTick = () => {
+  for (let i = later.length - 1; i >= 0; i--) {
+    if (Date.now() >= later[i].at) Native.reply(later.splice(i, 1)[0].id, 200, '{"waited":true}');
+  }
+};
+Native.ready();
+</script>

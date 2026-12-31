@@ -48,8 +48,6 @@ ul, ol { padding: 0; list-style: none; }
 [data-ground=night] .dye { transform: none; }
 [data-dim] .cloth::after { opacity: .5; transition: opacity .9s .9s; }
 
-.film { position: fixed; inset: 0; z-index: -3; width: 100%; height: 100%; opacity: .01; pointer-events: none; }
-
 /* ---------- 花纹 ---------- */
 svg { display: block; }
 svg path { fill: var(--ink); }

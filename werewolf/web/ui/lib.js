@@ -19,15 +19,26 @@ let showToast = () => {};
 export const toast = text => showToast(text);
 export const onToast = f => { showToast = f; };
 
+// ---------- 手机的返回键 ----------
+// 需要拦住返回键的时候，先在浏览历史里垫一步；按下返回键就会触发 popstate（见 app.js）
+export const guard = () => { try { if (!(history.state && history.state.in)) history.pushState({ in: 1 }, ''); } catch (e) { /* 有的网页环境不让用，就算了 */ } };
+const sheets = [];
+export const closeSheet = () => { const f = sheets[sheets.length - 1]; if (f) f(); return !!f; };
+
 // ---------- 从下面滑出来的面板 ----------
 export function Sheet({ title, onClose, children }) {
   const box = useRef(null);
+  const close = useRef(null);
+  close.current = onClose;
   useEffect(() => {
     const back = document.activeElement;
     if (box.current) box.current.focus();
-    const key = e => { if (e.key === 'Escape') onClose(); };
+    const shut = () => close.current();
+    const key = e => { if (e.key === 'Escape') shut(); };
     addEventListener('keydown', key);
-    return () => { removeEventListener('keydown', key); if (back && back.focus) back.focus({ preventScroll: true }); };
+    sheets.push(shut);
+    guard();
+    return () => { sheets.splice(sheets.indexOf(shut), 1); removeEventListener('keydown', key); if (back && back.focus) back.focus({ preventScroll: true }); };
   }, []);
   return html`<div class="sheet-wrap" onClick=${e => { if (e.target === e.currentTarget) onClose(); }}>
     <section class="sheet" role="dialog" aria-modal="true" aria-label=${title} tabindex="-1" ref=${box}>

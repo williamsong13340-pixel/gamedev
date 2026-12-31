@@ -1,5 +1,5 @@
 // 入口：决定现在显示哪个页面，管声音、屏幕常亮、昼夜换布
-import { html, cls, render, useState, useEffect, useRef, store, native, toast, onToast, Sheet, Switch, Confirm } from './ui/lib.js';
+import { html, cls, render, useState, useEffect, useRef, store, native, toast, onToast, guard, closeSheet, Sheet, Switch, Confirm } from './ui/lib.js';
 import { Defs } from './ui/art.js';
 import { Table, phaseName, isDark } from './ui/table.js';
 import { Over } from './ui/over.js';
@@ -12,7 +12,7 @@ import { view } from './core/engine.js';
 import { ROLE_IDS } from './core/roles.js';
 
 // ---------- 屏幕常亮 ----------
-// 正规的办法只有 https 网页能用，而且有的环境会拒绝；不行就循环播放一小段没有声音的视频。
+// 正规的办法只有 https 网页能用，而且有的环境会拒绝；不行就循环播放一小段视频（带一条静音的声音，浏览器才认）。
 let awake = null;
 let film = null;
 let refused = !navigator.wakeLock;
@@ -27,12 +27,8 @@ async function stayAwake() {
   if (film) { if (film.paused) film.play().catch(() => {}); return; }
   if (window.NoSleep) {
     try { delete Navigator.prototype.wakeLock; } catch (e) { /* 删不掉就算了 */ } // 不然它还是会去用被拒绝的办法
-    film = new window.NoSleep().noSleepVideo || null;
-    if (!film) return;
-    film.className = 'film'; // 铺满页面、压在布下面：新的浏览器只认看得见的视频
-    film.setAttribute('aria-hidden', 'true');
-    document.body.append(film);
-    film.play().catch(() => {});
+    film = new window.NoSleep().noSleepVideo || null; // 不放进页面：有的手机浏览器会给页面里的视频盖上自己的播放器
+    if (film) film.play().catch(() => {});
   } else if (!document.getElementById('nosleep')) {
     const s = document.createElement('script');
     s.id = 'nosleep';
@@ -42,7 +38,8 @@ async function stayAwake() {
   }
 }
 let playing = false;
-const poke = () => { sound.unlock(); if (playing) stayAwake(); };
+let quiet = false; // 朋友的手机不出声，也就不用碰声音
+const poke = () => { if (!quiet) sound.unlock(); if (playing) stayAwake(); };
 addEventListener('pointerdown', poke, true);
 addEventListener('pointerup', poke, true);
 addEventListener('keydown', poke, true);
@@ -63,6 +60,7 @@ function useCloth(night, dim, play) {
 // ---------- 法官说话 ----------
 function useJudge(g, now, on, wind, solo) {
   const id = g ? g.say.id : 0;
+  useEffect(() => { quiet = !on; if (on) sound.load(); }, [on]);
   useEffect(() => {
     if (!on || !g || g.paused) { sound.hush(); return; }
     sound.speak(solo ? g.say.lines.map(l => (l === 'deal' ? 'dealpass' : l)) : g.say.lines, now() - g.say.at);
@@ -80,16 +78,12 @@ function useJudge(g, now, on, wind, solo) {
   useEffect(() => () => sound.hush(), []);
 }
 
-// 手机的返回键不要直接退出游戏
+// 玩的时候屏幕不要自己关掉
 function useStay() {
   useEffect(() => {
     playing = true;
     stayAwake();
-    const push = () => { try { history.pushState({ in: 1 }, ''); } catch (e) { /* 有的网页环境不让用，就算了 */ } };
-    push();
-    const back = () => { push(); toast('要离开，请点右上角的菜单'); };
-    addEventListener('popstate', back);
-    return () => { playing = false; removeEventListener('popstate', back); if (awake) { awake.release().catch(() => {}); awake = null; } if (film) film.pause(); };
+    return () => { playing = false; if (awake) { awake.release().catch(() => {}); awake = null; } if (film) film.pause(); };
   }, []);
 }
 
@@ -144,7 +138,7 @@ function RoomScreen({ id, leave }) {
       : g.over && g.stage === 'over' ? html`<${Over} g=${g}>${host ? html`<button class="btn" onClick=${() => run('start')}>再来一局</button><button class="btn line" onClick=${() => run('lobby')}>换身份或座位</button>` : html`<p class="hint">等 ${room.hostName}开下一局。</p>`}</${Over}>`
         : html`<${Table} g=${g} now=${now} act=${act} day=${(k, to) => conn.current.do('day', { k, s: to })} />`}
     ${sheet === 'menu' && html`<${Sheet} title="菜单" onClose=${() => setSheet('')}>
-      <${Switch} on=${speaking} set=${v => { setVoice(v); store.set('voice', v); }} text="这部手机播放法官的声音" hint="一般只开法官那一部。" />
+      <${Switch} on=${speaking} set=${v => { if (v) sound.unlock(); setVoice(v); store.set('voice', v); }} text="这部手机播放法官的声音" hint="一般只开法官那一部。" />
       ${speaking && html`<${Switch} on=${wind} set=${v => { setWind(v); store.set('wind', v); }} text="夜里放风声" hint="盖住点屏幕的声音。" />`}
       <div class="acts col">
         ${g && html`<button class="btn line" onClick=${() => setSheet('deck')}>这局有哪些身份</button>`}
@@ -176,7 +170,7 @@ function SoloScreen({ first, leave, setup }) {
     <${TopBar} title=${phaseName(v)} g=${v} boss=${boss} onMenu=${() => setSheet('menu')} />
     <${Solo} g=${g} touch=${touch} onAgain=${again} onSetup=${() => { store.del('solo.game'); setup(); }} />
     ${sheet === 'menu' && html`<${Sheet} title="菜单" onClose=${() => setSheet('')}>
-      <${Switch} on=${voice} set=${x => { setVoice(x); store.set('voice.solo', x); }} text="播放法官的声音" />
+      <${Switch} on=${voice} set=${x => { if (x) sound.unlock(); setVoice(x); store.set('voice.solo', x); }} text="播放法官的声音" />
       <${Switch} on=${wind} set=${x => { setWind(x); store.set('wind', x); }} text="夜里放风声" hint="盖住点屏幕和挪动的声音。" />
       <div class="acts col">
         <button class="btn line" onClick=${() => setSheet('deck')}>这局有哪些身份</button>
@@ -207,8 +201,26 @@ function App({ back }) {
   }, []);
   const home = () => { store.del('room'); if (location.search.includes('r=')) history.replaceState(null, '', location.pathname + (native ? '?app=1' : '')); setPage({ k: 'home' }); };
   const enter = id => { store.set('room', id); setPage({ k: 'room', id }); };
+  // 返回键：先关面板，再回首页；玩的时候不退出
+  const at = useRef(null);
+  at.current = { k: page.k, home };
+  useEffect(() => {
+    const back = () => {
+      if (closeSheet()) { guard(); return; }
+      const { k } = at.current;
+      if (k === 'room' || k === 'solo') { guard(); toast('要离开，请点右上角的菜单'); } else if (k === 'home') toast('再按一次返回键就退出'); else at.current.home();
+    };
+    addEventListener('popstate', back);
+    return () => removeEventListener('popstate', back);
+  }, []);
+  useEffect(() => {
+    if (page.k !== 'home') guard();
+    if (page.k !== 'room' && page.k !== 'solo') quiet = page.k === 'join'; // 那两页由 useJudge 决定
+    if (page.k === 'setup') sound.load();
+  }, [page.k]);
   const make = async name => {
     setSheet('');
+    sound.load();
     try {
       const d = await post('/api/new', { name });
       const cfg = store.get('cfg', null);
@@ -231,6 +243,8 @@ function App({ back }) {
     ${sheet === 'help' && html`<${Help} onClose=${() => setSheet('')} />`}
     <p class=${cls('toast', note && 'show')} role="status">${note}</p>`;
 }
+
+if (native) sound.unlock(); // App 里不用先点一下就能出声
 
 const root = document.getElementById('app');
 let booted = false;

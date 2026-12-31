@@ -10,7 +10,7 @@ const cache = new Map();
 let live = []; // 正在放的
 let turn = 0;
 
-function load() {
+export function load() {
   if (!loading) {
     loading = import('./voice.js').then(m => {
       const s = atob(m.DATA);
@@ -33,7 +33,6 @@ export function unlock() {
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* 只有苹果有 */ }
   }
   if (ctx.state !== 'running') ctx.resume().catch(() => {});
-  load();
 }
 export const audible = () => !!ctx && ctx.state === 'running';
 
