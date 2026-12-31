@@ -1,0 +1,230 @@
+// 牌桌：座位、中间的团花、法官字幕、轮到自己时的操作。多手机和一部手机两种玩法共用
+import { html, cls, useState, useEffect, useRef, clock, toast } from './lib.js';
+import { Roundel, Cut, Icon, SeatArt, CardBack, CardFace, roleIcon } from './art.js';
+import { factText, OUT, no } from './words.js';
+import { ROLES, CAMP_NAME, roleName } from '../core/roles.js';
+import { linesText, stepName } from '../core/lines.js';
+
+export const phaseName = g => (g.stage === 'deal' ? '发牌' : g.stage === 'link' ? '看情侣' : g.stage === 'over' ? '游戏结束' : `第 ${g.round} ${g.stage === 'night' ? '夜' : '天'}`);
+export const isDark = g => g.stage === 'night';
+
+// ---------- 按住才显示，松手就藏起来 ----------
+export function useHold(wait = 110) {
+  const [on, set] = useState(false);
+  const timer = useRef(0);
+  const up = () => { clearTimeout(timer.current); set(false); };
+  useEffect(() => {
+    const all = ['pointerup', 'pointercancel', 'blur'];
+    all.forEach(k => addEventListener(k, up));
+    document.addEventListener('visibilitychange', up);
+    return () => { up(); all.forEach(k => removeEventListener(k, up)); document.removeEventListener('visibilitychange', up); };
+  }, []);
+  const show = () => { clearTimeout(timer.current); timer.current = setTimeout(() => set(true), wait); };
+  return [on, {
+    onPointerDown: e => { if (e.button) return; show(); },
+    onContextMenu: e => e.preventDefault(),
+    onKeyDown: e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (!e.repeat) show(); } },
+    onKeyUp: up,
+  }];
+}
+
+// ---------- 身份牌 ----------
+const Facts = ({ me }) => (me.facts.length ? html`<ul class="facts">${me.facts.map(f => html`<li>${factText(f)}</li>`)}</ul>` : null);
+const RoleText = ({ me }) => html`<p class="camp">${CAMP_NAME[ROLES[me.role].camp === me.camp ? ROLES[me.role].camp : me.camp]}</p><p class="tip">${ROLES[me.role].tip}</p>`;
+
+function HoldCard({ me, onSeen, roles }) {
+  const [on, bind] = useHold();
+  useEffect(() => { if (!on) return undefined; const t = setTimeout(onSeen, 250); return () => clearTimeout(t); }, [on]);
+  const cards = roles || [me.role];
+  return html`<div class="hold" role="button" tabindex="0" aria-label="按住查看身份" ...${bind}>
+    <div class=${cls('cards', cards.length > 1 && 'two')}>${cards.map(r => html`<div class=${cls('card', on && 'open')}>
+      <div class="face back"><${CardBack} /></div>
+      <div class="face front">${on && html`<${CardFace} role=${r}>${roles ? html`<p class="tip">${ROLES[r].tip}</p>` : html`<${RoleText} me=${me} />`}</${CardFace}>`}</div>
+    </div>`)}</div>
+    ${!roles && html`<div class="under" aria-live="polite">${on ? html`<${Facts} me=${me} />` : null}</div>`}
+  </div>`;
+}
+
+export function Peek({ me, label = '按住看身份' }) {
+  const [on, bind] = useHold();
+  return html`<button class="btn line peek" ...${bind}>${label}</button>
+    ${on && html`<div class="peek-over"><div class="card open flat"><div class="face front"><${CardFace} role=${me.role}><${RoleText} me=${me} /></${CardFace}></div></div><${Facts} me=${me} /><p class="hint">松开手就隐藏</p></div>`}`;
+}
+
+// ---------- 座位 ----------
+function Seat({ g, x, ask, picked, onPick, open }) {
+  const s = x.s;
+  const can = !!ask && !!ask.from && ask.from.includes(s);
+  const talking = ['speak', 'words', 'tick'].includes(g.step && g.step.id) && g.step.seat === s;
+  const looking = g.step && g.step.id === 'check' && g.step.seat === s;
+  const tags = [];
+  const mark = ask && ask.marks && ask.marks[s];
+  if (mark) tags.push([mark, mark === '狼人' || mark === '被袭击' ? 'bad' : '']);
+  if (ask && ask.live) for (const m in ask.live) if (ask.live[m].s === s) tags.push([`${m} 号${ask.live[m].set ? '确定' : '在选'}`, 'bad']);
+  if (ask && ask.mine === s) tags.push(['你已确定', 'bad']);
+  if (x.shown) tags.push([x.shown === 'wolf' ? '狼人' : roleName(x.shown), ROLES[x.shown].camp === 'wolf' ? 'bad' : '']);
+  if (!x.alive && !x.shown) tags.push([OUT[x.out.by], 'mute']);
+  if (g.today.hush === s) tags.push(['禁言', 'gold']);
+  if (g.today.hex === s) tags.push(['多一票', 'gold']);
+  if (x.novote && x.alive) tags.push(['不能投票', 'mute']);
+  if (g.done && g.done.includes(s)) tags.push([g.stage === 'vote' ? '已投' : '看完了', 'mute']);
+  const voters = g.tally ? Object.keys(g.tally.votes).filter(v => g.tally.votes[v] === s) : [];
+  const role = open && open.find(o => o.s === s);
+  const label = `${s} 号 ${x.name}${x.alive ? '' : '，已出局'}${picked ? '，已选中' : ''}`;
+  return html`<button class=${cls('seat', !x.alive && 'dead', can && 'can', ask && ask.from && ask.from.length && !can && 'cannot', picked && 'sel', (talking || looking) && 'talk', g.me && g.me.s === s && 'me', g.pk && g.pk.includes(s) && 'pk')}
+    disabled=${!can} aria-pressed=${can ? !!picked : null} aria-label=${label} onClick=${() => onPick(s)}>
+    <span class="no"><${SeatArt} /><b>${s}</b></span>
+    <span class="nm">${x.name}</span>
+    <span class="tags">${role ? html`<i class=${role.camp === 'wolf' ? 'bad' : ''}>${roleName(role.role)}</i>`
+      : voters.length ? html`<i class=${g.tally.best.includes(s) ? 'bad' : ''}>${g.tally.count[s]} 票</i><em>${voters.join(' ')}</em>`
+        : tags.slice(0, 2).map(([t, k]) => html`<i class=${k}>${t}</i>`)}</span>
+  </button>`;
+}
+
+// ---------- 中间的团花 ----------
+function Centre({ g, now }) {
+  const [, beat] = useState(0);
+  const st = g.step;
+  const ticking = st && st.until && !g.paused;
+  useEffect(() => { if (!ticking) return undefined; const t = setInterval(() => beat(x => x + 1), 250); return () => clearInterval(t); }, [ticking, st && st.until]);
+  const total = st && st.sec ? st.sec * 1000 : 0;
+  const ms = st && st.until ? st.until - now() : 0;
+  const counting = total && !g.paused;
+  const left = counting ? Math.min(1, ms / total) : 1;
+  const hot = counting && ms < 10500 && ms > 0;
+  let icon = 'moon';
+  let big = '';
+  let small = '';
+  if (g.stage === 'deal' || g.stage === 'link') { icon = 'card-pick'; small = g.done ? `${g.done.length} / ${g.n}` : ''; }
+  else if (g.stage === 'night') { icon = st && st.id === 'wolves' ? 'wolf-howl' : st && ROLES[st.id] ? roleIcon(st.id) : 'moon'; small = st ? stepName(st.id) : ''; }
+  else if (st && (st.id === 'speak' || st.id === 'words')) { big = st.seat; small = st.id === 'words' ? '遗言' : '发言'; }
+  else if (st && st.id === 'tick') { big = st.seat; small = '投票'; }
+  else if (st && st.id === 'check') { icon = 'semi-closed-eye'; small = no(st.seat); }
+  else if (g.stage === 'dawn') icon = 'rooster';
+  else if (g.stage === 'free') icon = 'discussion';
+  else if (g.stage === 'vote') { icon = 'pointing'; small = g.done ? `${g.done.length} 人已投` : ''; }
+  else if (g.stage === 'result') icon = 'banging-gavel';
+  else if (g.stage === 'talk' || g.stage === 'pk') icon = 'discussion';
+  else if (g.stage === 'check' || g.stage === 'words') icon = 'old-lantern';
+  return html`<${Roundel} left=${left} tone=${hot ? 'hot' : big ? 'gold' : ''}>
+    ${big ? html`<b class="big">${big}</b>` : html`<${Cut} id=${icon} />`}
+    ${small && html`<span class="small">${small}</span>`}
+    ${counting && ms < total + 900 ? html`<span class="time">${clock(ms)}</span>` : g.paused ? html`<span class="time">已暂停</span>` : null}
+  </${Roundel}>`;
+}
+
+// ---------- 没轮到自己的时候说什么 ----------
+function idle(g, me) {
+  const st = g.step;
+  const dead = me && !me.alive;
+  if (g.paused) return '游戏暂停中。';
+  if (g.stage === 'deal' || g.stage === 'link') return me ? '等其他人看完身份。' : '请每个人看自己的手机。';
+  if (g.stage === 'night') return dead ? '你已经出局，请保持安静。' : g.rules.pace === 'fast' ? '等其他人操作完。' : '请闭眼，等法官叫你。';
+  if (!st) return '';
+  if (st.id === 'check') return `等 ${no(st.seat)}看手机。`;
+  if (st.id === 'words') return `听 ${no(st.seat)}的遗言。`;
+  if (st.id === 'speak') return g.today.hush && me && g.today.hush === me.s ? '你今天被禁言，只能用手势。' : `听 ${no(st.seat)}发言。`;
+  if (st.id === 'free') return '自由讨论，时间到了就投票。';
+  if (st.id === 'vote') return me && g.done && g.done.includes(me.s) ? '你投好了，等其他人。' : dead ? '你已经出局，不能投票。' : '等其他人投票。';
+  if (st.id === 'recheck') return '等其他人看完身份。';
+  return '';
+}
+
+const STAMP = { wolf: ['狼人', 'bad'], good: ['好人', ''], near: ['有狼', 'bad'], clear: ['没有狼', ''] };
+const Stamp = ({ show }) => (show.res === 'role'
+  ? html`<div class="stamp-role"><${Cut} id=${roleIcon(show.role)} /><b class=${cls('stamp', ROLES[show.role].camp === 'wolf' && 'bad')}>${roleName(show.role)}</b></div>`
+  : html`<b class=${cls('stamp', STAMP[show.res][1])}>${STAMP[show.res][0]}</b>`);
+
+function named(b, pick) {
+  if (!b.n || pick.length !== b.n) return b.text;
+  if (b.n === 2) return b.text === '交换' ? `交换 ${no(pick[0])}和 ${no(pick[1])}` : `就选 ${no(pick[0])}和 ${no(pick[1])}`;
+  if (b.text.includes('他')) return b.text.replace('他', ` ${no(pick[0])}`).trim();
+  return /^查/.test(b.text) ? `${b.text} ${no(pick[0])}` : b.text;
+}
+
+// 轮到自己时的问题和按钮
+function Prompt({ ask, pick, send, busy, ready = true, solo }) {
+  const need = Math.max(0, ...ask.btns.map(b => b.n || 0));
+  const hint = solo && ask.k === 'knife' ? '用手势商量好，再选一个人。' : solo && ask.k === 'idle' ? '' : ask.hint;
+  return html`<div class="prompt" key=${`${ask.id}${ask.k}`}>
+    <h2>${ask.title}</h2>
+    ${ask.show && html`<${Stamp} show=${ask.show} />`}
+    ${hint && html`<p class="hint">${hint}</p>`}
+    <div class="acts">${ask.btns.filter(b => !ask.quick || !b.n).map(b => html`<button class=${cls('btn', b.tone === 'mute' && 'line', b.tone === 'bad' && 'bad')} disabled=${busy || !ready || (b.n || 0) > pick.length || (!!b.n && b.n !== pick.length)}
+      onClick=${() => send(b.id, b.n ? pick : [])}>${b.n && pick.length < b.n ? (need === 2 ? '先选两个人' : '先选人') : named(b, pick)}</button>`)}</div>
+  </div>`;
+}
+
+// ---------- 整张牌桌 ----------
+export function Table({ g, now, act, day, solo, using, bar, children }) {
+  const ask = g.paused ? null : g.ask;
+  const key = ask ? `${ask.id}|${ask.k}|${solo && g.me ? g.me.s : ''}` : '';
+  const [pick, setPick] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [seen, setSeen] = useState('');
+  const [ghost, setGhost] = useState(false);
+  const [power, setPower] = useState(false); // 正在用白天技能
+  useEffect(() => { setPick([]); setBusy(false); }, [key]);
+  useEffect(() => { setPower(!!using); setPick([]); }, [using]);
+  useEffect(() => { if (!g.power) setPower(false); }, [!!g.power]);
+
+  const send = async (btn, p) => {
+    setBusy(true);
+    try { await act(btn, p, ask); } catch (e) { toast(e.message); }
+    setTimeout(() => setBusy(false), 350);
+  };
+  const aim = power && g.power ? { from: g.power.from, btns: [{ n: g.power.n }] } : ask;
+  const onPick = s => {
+    const n = Math.max(1, ...aim.btns.map(b => b.n || 0));
+    const next = pick.includes(s) ? pick.filter(x => x !== s) : [...pick, s].slice(-n);
+    setPick(next);
+    if (!power && ask && ask.live) act('sel', next, ask).catch(() => {});
+    if (!power && ask && ask.quick) send(ask.btns[0].id, [s]);
+  };
+  const cancel = () => { setPower(false); setPick([]); if (solo) day(null); };
+  const usePower = async () => {
+    try { await day(g.power.k, pick[0] || 0); setPower(false); setPick([]); } catch (e) { toast(e.message); }
+  };
+
+  if (ask && ask.hold && !power) {
+    const ok = seen === key;
+    const cards = ask.hold === 'cards';
+    const btns = cards ? ask.btns.map(b => ({ ...b, text: b.id === 'c0' ? '选左边这张' : '选右边这张' })) : ask.btns;
+    return html`<main class="deal" key=${key}>
+      <p class="caption" aria-live="polite">${ask.title}</p>
+      <${HoldCard} me=${g.me} roles=${cards ? ask.cards : null} onSeen=${() => setSeen(key)} />
+      <p class="hint">${cards ? ask.hint : ok ? '记住了就点下面的按钮。' : ask.hint}</p>
+      <div class="acts">${btns.map(b => html`<button class="btn" disabled=${!ok || busy} onClick=${() => send(b.id, [])}>${b.text}</button>`)}</div>
+      ${children}
+    </main>`;
+  }
+
+  const half = Math.ceil(g.n / 2);
+  const seat = x => html`<${Seat} key=${x.s} g=${g} x=${x} ask=${aim} picked=${pick.includes(x.s)} onPick=${onPick} open=${ghost && g.ghost} />`;
+  const talkTime = ['talk', 'pk', 'free'].includes(g.stage) && g.me && g.me.alive && !solo;
+  const said = linesText(g.say.lines);
+  return html`<main class=${cls('table', solo && 'solo')}>
+    <div class=${cls('ring', g.n > 6 && 'many')}>
+      <div class="side">${g.seats.slice(0, half).map(seat)}</div>
+      <div class="mid"><${Centre} g=${g} now=${now} /><p class="caption" aria-live="polite">${said}</p></div>
+      <div class="side">${g.seats.slice(half).reverse().map(seat)}</div>
+    </div>
+    <div class="panel">
+      ${power && g.power ? html`<div class="prompt"><h2>${g.power.k === 'boom' ? '确定要自爆吗？' : '选一个人决斗'}</h2>
+          <p class="hint">${g.power.k === 'boom' ? '你会出局，今天不再投票，直接天黑。' : '大家会知道你是骑士。对方是狼人，他出局；不是，你出局。'}</p>
+          <div class="acts"><button class="btn line" onClick=${cancel}>先不用</button><button class="btn bad" disabled=${pick.length !== g.power.n} onClick=${usePower}>${g.power.n && !pick.length ? '先选一个人' : g.power.k === 'boom' ? (g.power.n ? `自爆，带走 ${no(pick[0])}` : '自爆') : `和 ${no(pick[0])}决斗`}</button></div></div>`
+        : ask ? html`<${Prompt} ask=${ask} pick=${pick} send=${send} busy=${busy} solo=${solo} />`
+          : solo && children && g.stage !== 'night' ? null : html`<p class="idle">${idle(g, g.me)}</p>`}
+      ${children}
+    </div>
+    ${g.me && !solo && html`<div class="foot">
+      <${Peek} me=${g.me} />
+      ${talkTime && html`<button class="btn line" onClick=${() => (g.power ? setPower(!power) : toast('你现在没有可以用的技能'))}>白天技能</button>`}
+      ${g.ghost && html`<button class="btn line" aria-pressed=${ghost} onClick=${() => setGhost(!ghost)}>${ghost ? '藏起身份' : '看所有身份'}</button>`}
+    </div>`}
+    ${bar}
+  </main>`;
+}
+
+// 一串身份小图标（板子预览）
+export const Deck = ({ list, big }) => html`<ul class=${cls('deck', big && 'big')}>${list.map(({ id, n }) => html`<li class=${ROLES[id].camp}><${big ? Cut : Icon} id=${roleIcon(id)} /><span>${ROLES[id].name}${n > 1 ? ` ×${n}` : ''}</span></li>`)}</ul>`;

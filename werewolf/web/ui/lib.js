@@ -1,0 +1,59 @@
+// 界面公用的小工具
+import { html, useEffect, useRef } from '../vendor/preact.js';
+
+export { html, render, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from '../vendor/preact.js';
+export const cls = (...a) => a.filter(Boolean).join(' ');
+
+// 本机存东西；有的环境不让存，就当没存过
+export const store = {
+  get(k, d) { try { const v = localStorage.getItem(`ww.${k}`); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(`ww.${k}`, JSON.stringify(v)); } catch (e) { /* 存不了就算了 */ } },
+  del(k) { try { localStorage.removeItem(`ww.${k}`); } catch (e) { /* 同上 */ } },
+};
+
+// 安卓 App 里会有这个对象
+export const native = window.AppNative || null;
+
+// ---------- 提示条 ----------
+let showToast = () => {};
+export const toast = text => showToast(text);
+export const onToast = f => { showToast = f; };
+
+// ---------- 从下面滑出来的面板 ----------
+export function Sheet({ title, onClose, children }) {
+  const box = useRef(null);
+  useEffect(() => {
+    const back = document.activeElement;
+    if (box.current) box.current.focus();
+    const key = e => { if (e.key === 'Escape') onClose(); };
+    addEventListener('keydown', key);
+    return () => { removeEventListener('keydown', key); if (back && back.focus) back.focus({ preventScroll: true }); };
+  }, []);
+  return html`<div class="sheet-wrap" onClick=${e => { if (e.target === e.currentTarget) onClose(); }}>
+    <section class="sheet" role="dialog" aria-modal="true" aria-label=${title} tabindex="-1" ref=${box}>
+      <header><h2>${title}</h2><button class="x" onClick=${onClose} aria-label="关闭"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button></header>
+      <div class="sheet-body">${children}</div>
+    </section>
+  </div>`;
+}
+
+// 需要再问一次的操作
+export const Confirm = ({ title, text, yes, no = '取消', bad, onYes, onClose }) => html`<${Sheet} title=${title} onClose=${onClose}>
+  ${text && html`<p class="lead">${text}</p>`}
+  <div class="row">
+    <button class="btn line" onClick=${onClose}>${no}</button>
+    <button class=${cls('btn', bad && 'bad')} onClick=${() => { onClose(); onYes(); }}>${yes}</button>
+  </div>
+</${Sheet}>`;
+
+export const Switch = ({ on, set, text, hint }) => html`<label class="switch">
+  <span><b>${text}</b>${hint && html`<small>${hint}</small>`}</span>
+  <input type="checkbox" role="switch" checked=${on} onChange=${e => set(e.target.checked)} /><i aria-hidden="true"></i>
+</label>`;
+
+export const Choice = ({ text, hint, value, set, options }) => html`<fieldset class="choice">
+  <legend><b>${text}</b>${hint && html`<small>${hint}</small>`}</legend>
+  <div>${options.map(([v, t]) => html`<button type="button" class=${cls('chip', v === value && 'on')} aria-pressed=${v === value} onClick=${() => set(v)}>${t}</button>`)}</div>
+</fieldset>`;
+
+export const clock = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };

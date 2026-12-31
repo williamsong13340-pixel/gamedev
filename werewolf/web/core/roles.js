@@ -26,7 +26,7 @@ export const ROLES = {
       '被毒死、殉情、决斗出局、梦中死亡或自爆时，不能带人。'],
   },
   whitewolf: {
-    name: '白狼王', camp: 'wolf', kind: 'wolf', max: 1, icon: 'direwolf', boom: true, boomTakes: true,
+    name: '白狼王', camp: 'wolf', kind: 'wolf', max: 1, icon: 'moon-claws', boom: true, boomTakes: true,
     tip: '白天发言时可以自爆，并带走一个人。',
     rule: ['夜里和狼同伴一起袭击。',
       '白天发言时可以自爆并带走一名玩家，然后直接天黑。',
@@ -146,7 +146,7 @@ export const ROLES = {
       '每个号码整局只能被交换一次。'],
   },
   psychic: {
-    name: '通灵师', camp: 'good', kind: 'god', max: 1, icon: 'all-seeing-eye', night: true,
+    name: '通灵师', camp: 'good', kind: 'god', max: 1, icon: 'third-eye', night: true,
     tip: '每晚看清一个人的具体身份。',
     rule: ['每晚选择一名玩家，得知他的具体身份。'],
   },
@@ -177,7 +177,7 @@ export const ROLES = {
       '发现不了隐狼。'],
   },
   elder: {
-    name: '长老', camp: 'good', kind: 'god', max: 1, icon: 'old-king',
+    name: '长老', camp: 'good', kind: 'god', max: 1, icon: 'beard',
     tip: '第一次被狼人袭击不会死。',
     rule: ['第一次被狼人袭击时不会出局，第二次才会。',
       '如果长老被投票、被毒或被枪杀出局，所有神职从此失去技能。'],

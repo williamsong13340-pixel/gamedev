@@ -4,13 +4,13 @@
 //   hub.handle({ method, path, query, body }, reply)   reply(状态码, 对象) 只会调用一次，长轮询时最多等 20 秒
 //   hub.tick()                                          每 0.2 秒调用一次
 //   hub.dump() / hub.load(json)                         存盘和恢复
-import { newGame, answer, dayAct, tick, skip, pause, resume, view, checkDeck, RULES, GameError } from './engine.js';
-import { BOARDS, OTHER_COUNTS, randomDeck, sortDeck } from './boards.js';
+import { newGame, answer, dayAct, tick, skip, pause, resume, view, checkDeck, GameError } from './engine.js';
+import { randomDeck } from './boards.js';
+import { firstConfig, configure } from './config.js';
 
 const WAIT = 20000; // 长轮询最多等多久
 const AWAY = 32000; // 多久没消息算掉线
 const IDLE = 4 * 3600e3; // 多久没人用就清掉房间
-const CHAT = 40;
 
 class Refuse extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const no = (msg, status = 400) => { throw new Refuse(status, msg); };
@@ -21,6 +21,7 @@ function randomInt(n) {
   return u[0] % n;
 }
 const token = () => { const b = new Uint8Array(16); crypto.getRandomValues(b); return [...b].map(x => x.toString(16).padStart(2, '0')).join(''); };
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const cleanName = s => String(s || '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202f\ufeff]/g, '').trim().slice(0, 8);
 
 export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
@@ -51,13 +52,7 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
         claims: host ? room.claims.map(c => ({ id: c.id, name: c.name, seat: c.seat })) : [],
       },
       game: room.g ? view(room.g, m.seat) : null,
-      chat: room.g && wolfRoom(room, m) ? room.chat : null,
     };
-  }
-  // 狼人夜里的悄悄话，只有一起行动的狼人能看到
-  function wolfRoom(room, m) {
-    const p = room.g.p[m.seat];
-    return !!p && p.alive && p.camp === 'wolf' && p.pack && !room.g.over;
   }
 
   const find = q => {
@@ -83,8 +78,7 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
     if (rooms.size >= maxRooms) no('房间太多了，请稍后再试', 503);
     let code;
     do code = String(1000 + randomInt(9000)); while (rooms.has(code));
-    const b = BOARDS[0];
-    const room = { code, v: 1, next: 1, host: 1, members: [], claims: [], chat: [], n: 6, roles: b.roles, rules: { ...RULES }, board: b.id, g: null, active: now() };
+    const room = { code, v: 1, next: 1, host: 1, members: [], claims: [], ...firstConfig(), g: null, active: now() };
     rooms.set(code, room);
     const m = addMember(room, name, body.play === false ? 0 : 1);
     return { r: code, t: m.token };
@@ -149,36 +143,12 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
     },
     ans(room, m, b, t) { answer(playing(room), m.seat, b, t); },
     day(room, m, b, t) { dayAct(playing(room), m.seat, b.k, +b.s || 0, t); },
-    chat(room, m, b) {
-      if (!room.g || !wolfRoom(room, m) || room.g.stage !== 'night') no('现在不能说');
-      const text = String(b.text || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 40);
-      if (!text) return;
-      room.chat = [...room.chat, { s: m.seat, r: room.g.round, text }].slice(-CHAT);
-    },
   };
   const HOST = {
     setup(room, m, b) {
       lobby(room);
-      const n = b.n === undefined ? room.n : +b.n;
-      if (!(Number.isInteger(n) && n >= 5 && n <= 10)) no('人数要在 5 到 10 之间');
-      if (b.rules) {
-        for (const k of Object.keys(RULES)) if (k in b.rules && typeof b.rules[k] === typeof RULES[k]) room.rules[k] = b.rules[k];
-        for (const k of ['talkSec', 'freeSec', 'wordsSec', 'nightSec', 'voteSec']) room.rules[k] = Math.max(0, Math.min(1800, Math.round(room.rules[k]) || 0));
-      }
-      if (b.board !== undefined || n !== room.n) {
-        const preset = BOARDS.find(x => x.id === b.board);
-        let roles;
-        if (b.board === 'custom') roles = sortDeck((Array.isArray(b.roles) ? b.roles : []).map(String).slice(0, 14));
-        else if (b.board === 'random') roles = [];
-        else if (preset && n === 6) roles = preset.roles;
-        else roles = n === 6 ? BOARDS[0].roles : OTHER_COUNTS[n];
-        room.board = b.board === 'custom' || b.board === 'random' ? b.board : n === 6 ? (preset || BOARDS[0]).id : 'std';
-        room.roles = roles;
-        room.n = n;
-        room.rules.open = !!(preset && n === 6 && preset.rules && preset.rules.open) || !!(b.rules && b.rules.open);
-        room.rules.n1kill = !(preset && n === 6 && preset.rules && preset.rules.n1kill === false) && !(b.rules && b.rules.n1kill === false);
-        for (const x of room.members) if (x.seat > n) { x.seat = 0; x.seat = freeSeat(room); }
-      }
+      Object.assign(room, configure(room, b));
+      for (const x of room.members) if (x.seat > room.n) { x.seat = 0; x.seat = freeSeat(room); }
     },
     start(room, m, b, t) {
       lobby(room);
@@ -188,7 +158,6 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
       const roles = room.board === 'random' ? randomDeck(room.n, () => randomInt(1e9) / 1e9) : room.roles;
       const bad = checkDeck(roles, room.n);
       if (bad) no(bad);
-      room.chat = [];
       room.claims = [];
       room.g = newGame({ names: seats.map(x => x.name), roles, rules: room.rules, now: t });
     },
@@ -212,7 +181,7 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
     skip(room, m, b, t) { skip(playing(room), t); },
     pause(room, m, b, t) { pause(playing(room), t); },
     resume(room, m, b, t) { resume(playing(room), t); },
-    lobby(room) { room.g = null; room.chat = []; },
+    lobby(room) { room.g = null; },
   };
 
   function act(body) {
@@ -220,8 +189,8 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
     const m = who(room, body.t);
     m.seen = now();
     const a = String(body.a);
-    if (Object.hasOwn(DO, a)) DO[a](room, m, body, now());
-    else if (Object.hasOwn(HOST, a)) {
+    if (has(DO, a)) DO[a](room, m, body, now());
+    else if (has(HOST, a)) {
       if (room.host !== m.id) no('只有法官可以操作', 403);
       HOST[a](room, m, body, now());
     } else no('不认识的操作');

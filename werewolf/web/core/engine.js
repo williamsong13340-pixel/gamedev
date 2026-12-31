@@ -31,6 +31,7 @@ export const RULES = {
   voteSec: 40, // 投票秒数，0 = 不限时
   pace: 'voice', // voice 闭眼听法官叫；fast 大家同时在手机上操作
   ghost: true, // 出局的人从下一夜起可以看所有身份
+  solo: false, // 一部手机轮流用：传手机的步骤不限时
 };
 
 export class GameError extends Error {}
@@ -138,7 +139,7 @@ export function newGame({ names, roles, rules = {}, seed, now = 0 }) {
       elderHit: false, curse: false, reflected: false, infected: false, foxLost: false, dueled: false,
       looked: [], exiled: 0, checks: {},
     },
-    night: null, today: { hush: 0, hex: 0 }, votes: null, log: [], over: null, paused: 0,
+    night: null, today: { hush: 0, hex: 0 }, votes: null, mourn: null, log: [], over: null, paused: 0,
   };
   for (let i = 0; i < 12; i++) rnd(g);
   const cards = roles.filter(r => r !== 'thief');
@@ -185,7 +186,7 @@ function begin(g, b, now) {
     const voice = b.say ? sayMs(b.say) : 0;
     b.min = now + voice + (b.fake || 0);
     b.until = b.sec ? now + voice + b.sec * 1000 : 0;
-    g.step = { id: b.id, seat: b.seat || 0, until: b.until };
+    g.step = { id: b.id, seat: b.seat || 0, until: b.until, sec: b.sec || 0 };
   }
   g.cur = b;
 }
@@ -532,7 +533,7 @@ function learn(g, s, target, how) {
   const p = g.p[swapped(g, target)];
   const it = how === 'role' ? { k: 'told', s: target, res: 'role', role: p.role } : { k: 'told', s: target, res: seen(p) };
   (g.mem.checks[s] = g.mem.checks[s] || []).push({ r: g.round, s: target, res: it.res, role: it.role });
-  note(g, 'check', { a: s, s: target, res: it.res, role: it.role });
+  note(g, 'check', { a: s, s: target, res: it.res, role: it.role, by: g.p[s].role });
   return it;
 }
 function graveNote(g, s) {
@@ -678,6 +679,7 @@ function bury(g, dead, night) {
     if (p.role === 'elder' && ['poison', 'shot', 'exile'].includes(dead[s])) { g.mem.curse = true; elder = true; }
   }
   if (seats.length) note(g, 'dead', { s: seats, why: seats.map(s => dead[s]), night: !!night });
+  if (g.mourn) g.mourn.push(...seats);
   return { seats, elder };
 }
 
@@ -690,33 +692,35 @@ export function campOf(g, s, depth = 0) {
   if (p.role === 'halfblood' && g.host && depth < 3) return campOf(g, g.host, depth + 1);
   return p.camp;
 }
+// 返回 [赢家, 原因]，还没分出胜负就返回 null
 function verdict(g, final) {
   const live = alive(g);
   const wolves = live.filter(s => isWolf(g.p[s]));
   const third = thirdSet(g);
-  if (third.length && g.lovers.every(s => g.p[s].alive) && live.every(s => third.includes(s))) return 'lovers';
+  // 第三方情侣还在场时，狼人和好人都不能获胜
+  if (third.length && g.lovers.every(s => g.p[s].alive)) return live.every(s => third.includes(s)) ? ['lovers', 'lovers'] : null;
   const blocks = live.filter(s => !isWolf(g.p[s]) && kindOf(g.p[s]) !== 'third' && !(g.p[s].role === 'halfblood' && campOf(g, s) === 'wolf'));
   if (wolves.length || g.stage === 'dawn') {
-    if (!blocks.length && (wolves.length || !live.length || g.knifed)) return 'wolf';
+    if (!blocks.length && (wolves.length || !live.length || g.knifed)) return ['wolf', 'city'];
     if (g.rules.win === 'edge' && wolves.length) {
       for (const kind of ['god', 'folk']) {
         const had = all(g).some(s => ROLES[g.p[s].born || g.p[s].first].kind === kind && !third.includes(s));
         const left = blocks.some(s => kindOf(g.p[s]) === kind && !third.includes(s));
-        if (had && !left) return 'wolf';
+        if (had && !left) return ['wolf', kind];
       }
     }
   }
-  if (!wolves.length) return live.length ? 'good' : 'none';
-  if (final && g.rules.parity && !(crossLovers(g) && g.lovers.every(s => g.p[s].alive))) {
+  if (!wolves.length) return live.length ? ['good', 'good'] : ['none', 'none'];
+  if (final && g.rules.parity) {
     const rest = live.filter(s => !isWolf(g.p[s]));
     const flips = rest.some(s => FLIP[g.p[s].role] && !(g.mem.curse && kindOf(g.p[s]) === 'god') && FLIP[g.p[s].role](g));
-    if (wolves.length >= rest.length && !flips) return 'wolf';
+    if (wolves.length >= rest.length && !flips) return ['wolf', 'parity'];
   }
-  return '';
+  return null;
 }
-function finish(g, win) {
+function finish(g, win, why) {
   const seats = all(g).filter(s => campOf(g, s) === win);
-  g.over = { win, seats };
+  g.over = { win, why: why || win, seats };
   note(g, 'over', { win, seats });
   g.q = [say(['over', `win_${win}`], 0, 'over')];
 }
@@ -777,6 +781,7 @@ const FN = {
     g.stage = 'dawn';
     const { fear } = g.night;
     if (fear) { const f = eff(g, 'fear'); if (dead[f]) g.p[f].gagged = true; }
+    g.mourn = g.round === 1 ? [] : null;
     const { seats, elder } = bury(g, dead, true);
     g.knifed = Object.values(dead).includes('knife');
     if (turned) { setRole(g, turned, 'wolf'); g.p[turned].infected = true; note(g, 'turned', { s: turned }); }
@@ -786,6 +791,7 @@ const FN = {
     if (seats.length === 1) lines.push(`died:${seats[0]}`);
     else if (seats.length) lines.push(`deaths:${seats.length}`, ...seats.map(s => `num:${s}`));
     else if (!turned) lines.push('peace');
+    if (!seats.length) note(g, 'peace');
     if (elder) lines.push('elder');
     if (onBoard(g, 'bear')) {
       const b = holder(g, 'bear');
@@ -797,11 +803,11 @@ const FN = {
     if (g.today.hex && !g.p[g.today.hex].alive) g.today.hex = 0;
     g.night.dead = seats;
     front(g, say(lines, 900, 'dawn'),
-      turned && { t: 'ask', id: 'recheck', stage: 'dawn', items: each(alive(g), () => ({ k: 'recheck' })), sec: 60 },
+      turned && { t: 'ask', id: 'recheck', stage: 'dawn', items: each(alive(g), () => ({ k: 'recheck' })), sec: g.rules.solo ? 0 : 60 },
       call('judge'),
       ...seats.map(s => call('trigger', s)),
       call('settle'),
-      ...(g.round === 1 ? seats.map(s => call('words', s)) : []),
+      call('lastwords'),
       call('talk'));
   },
 
@@ -809,7 +815,7 @@ const FN = {
   judge(g, final) {
     const w = verdict(g, final);
     g.knifed = false;
-    if (w) finish(g, w);
+    if (w) finish(g, w[0], w[1]);
   },
   settle(g) {
     FN.judge(g, true);
@@ -825,7 +831,7 @@ const FN = {
     if (!shooters(g)) return;
     const can = canShoot(g, s) && others(g, s).length;
     const late = g.p[s].role === 'hunter' || g.p[s].role === 'wolfking' ? '你这次不能发动技能' : '你出局了，没有技能可以用';
-    front(g, { t: 'ask', id: 'check', seat: s, stage: 'check', say: [`check:${s}`], sec: 40, fake: 2500 + int(g, 2500), items: { [s]: [can ? { k: 'shoot' } : { k: 'dead', why: late }] }, then: 'shot', a: s });
+    front(g, { t: 'ask', id: 'check', seat: s, stage: 'check', say: [`check:${s}`], sec: g.rules.solo ? 0 : 40, fake: 2500 + int(g, 2500), items: { [s]: [can ? { k: 'shoot' } : { k: 'dead', why: late }] }, then: 'shot', a: s });
   },
   shot(g, s, b) {
     if (!b.shot) return;
@@ -834,6 +840,12 @@ const FN = {
     kill(g, dead, [`shoot:${s}`, `out:${b.shot}`], b.shot);
   },
 
+  // 遗言：第一夜出局的、投票出局的，还有被他们带走的人
+  lastwords(g) {
+    const list = g.mourn || [];
+    g.mourn = null;
+    front(g, ...list.map(s => call('words', s)));
+  },
   words(g, s) {
     if (!g.rules.wordsSec) return;
     front(g, { t: 'ask', id: 'words', seat: s, stage: 'words', say: [`words:${s}`], sec: g.rules.wordsSec, items: { [s]: [{ k: 'words' }] } });
@@ -901,6 +913,7 @@ const FN = {
       g.q.unshift(say([`exile:${s}`], 600, 'result'));
       return;
     }
+    g.mourn = [];
     const dead = { [s]: 'exile' };
     const lines = [`exile:${s}`];
     if (p.role === 'bomber') {
@@ -912,7 +925,7 @@ const FN = {
     if (p.role === 'bomber' && !alive(g).length) { finish(g, 'bomber'); g.q.unshift(say(lines, 600, 'result')); return; }
     // 看完技能、判完胜负，再说遗言，然后天黑
     const i = g.q.findIndex(b => b.t === 'call' && b.fn === 'settle');
-    g.q.splice(i + 1, 0, call('words', s), call('nightfall'));
+    g.q.splice(i + 1, 0, call('lastwords'), call('nightfall'));
   },
 };
 
@@ -944,6 +957,7 @@ export function dayAct(g, s, kind, target, now) {
   if (!can || can.k !== kind) fail('现在不能用');
   if (can.n && !can.from.includes(target)) fail('请先选一个人');
   const p = g.p[s];
+  g.mourn = null;
   if (kind === 'boom') {
     const dead = { [s]: 'boom' };
     p.shown = p.role === 'whitewolf' ? 'whitewolf' : 'wolf';

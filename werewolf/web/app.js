@@ -1,0 +1,218 @@
+// 入口：决定现在显示哪个页面，管声音、屏幕常亮、昼夜换布
+import { html, cls, render, useState, useEffect, useRef, store, native, toast, onToast, Sheet, Switch, Confirm } from './ui/lib.js';
+import { Defs } from './ui/art.js';
+import { Table, phaseName, isDark } from './ui/table.js';
+import { Over } from './ui/over.js';
+import { Book } from './ui/setup.js';
+import { Home, Join, Lobby, Help, NameSheet, QR, useAddress } from './ui/lobby.js';
+import { SoloSetup, Solo, useSolo, savedSolo, soloDeal, soloDo, Forgot } from './ui/solo.js';
+import { Room, post, net } from './ui/net.js';
+import * as sound from './ui/sound.js';
+import { view } from './core/engine.js';
+import { ROLE_IDS } from './core/roles.js';
+
+// ---------- 屏幕常亮 ----------
+let awake = null;
+let film = null;
+async function stayAwake() {
+  if (native) return;
+  try {
+    if (navigator.wakeLock) { if (!awake || awake.released) awake = await navigator.wakeLock.request('screen'); return; }
+  } catch (e) { /* 换下面的办法 */ }
+  if (!film && !document.getElementById('nosleep')) {
+    const s = document.createElement('script');
+    s.id = 'nosleep';
+    s.src = 'vendor/nosleep.js';
+    document.head.append(s);
+  } else if (!film && window.NoSleep) { film = new window.NoSleep(); film.enable().catch(() => { film = null; }); }
+}
+let playing = false;
+const poke = () => { sound.unlock(); if (playing) stayAwake(); };
+addEventListener('pointerdown', poke, true);
+addEventListener('pointerup', poke, true);
+addEventListener('keydown', poke, true);
+document.addEventListener('visibilitychange', () => { if (playing && document.visibilityState === 'visible') stayAwake(); });
+
+// ---------- 昼夜：换掉整块布 ----------
+function useCloth(night, dim, play) {
+  useEffect(() => {
+    const el = document.documentElement;
+    el.dataset.ground = night ? 'night' : 'day';
+    if (dim) el.dataset.dim = '1'; else delete el.dataset.dim;
+    if (play) el.dataset.play = '1'; else delete el.dataset.play;
+    const m = document.querySelector('meta[name=theme-color]');
+    if (m) m.content = night ? (dim ? '#0c1a38' : '#152d5c') : '#eff1ec';
+  }, [night, dim, play]);
+}
+
+// ---------- 法官说话 ----------
+function useJudge(g, now, on, wind, solo) {
+  const id = g ? g.say.id : 0;
+  useEffect(() => {
+    if (!on || !g || g.paused) { sound.hush(); return; }
+    sound.speak(solo ? g.say.lines.map(l => (l === 'deal' ? 'dealpass' : l)) : g.say.lines, now() - g.say.at);
+  }, [id, on, !!g, g && g.paused]);
+  const until = g && !g.paused && g.step && g.step.sec >= 30 && ['speak', 'words', 'free', 'vote'].includes(g.step.id) ? g.step.until : 0;
+  useEffect(() => {
+    if (!on || !until) return undefined;
+    const ms = until - now() - 10300;
+    if (ms < 0) return undefined;
+    const t = setTimeout(() => sound.speak(['ten']), ms);
+    return () => clearTimeout(t);
+  }, [until, on]);
+  const dark = !!g && on && wind && isDark(g) && !g.paused;
+  useEffect(() => { sound.night(dark); return () => sound.night(false); }, [dark]);
+  useEffect(() => () => sound.hush(), []);
+}
+
+// 手机的返回键不要直接退出游戏
+function useStay() {
+  useEffect(() => {
+    playing = true;
+    stayAwake();
+    history.pushState({ in: 1 }, '');
+    const back = () => { history.pushState({ in: 1 }, ''); toast('要离开，请点右上角的菜单'); };
+    addEventListener('popstate', back);
+    return () => { playing = false; removeEventListener('popstate', back); if (awake) { awake.release().catch(() => {}); awake = null; } if (film) { film.disable(); film = null; } };
+  }, []);
+}
+
+const PATHS = { pause: 'M8 5v14M16 5v14', play: 'M8 5l11 7-11 7z', skip: 'M5 5l9 7-9 7zM18 5v14', menu: 'M4 7h16M4 12h16M4 17h16' };
+const Tool = ({ k, label, onClick }) => html`<button class="tool" aria-label=${label} title=${label} onClick=${onClick}><svg viewBox="0 0 24 24"><path d=${PATHS[k]} /></svg></button>`;
+
+function TopBar({ title, g, boss, onMenu }) {
+  const [ask, setAsk] = useState(false);
+  const risky = g && g.step && !['speak', 'words', 'free'].includes(g.step.id);
+  return html`<header class="bar"><h1>${title}</h1><div>
+    ${boss && g && !g.over && html`<${Tool} k=${g.paused ? 'play' : 'pause'} label=${g.paused ? '继续' : '暂停'} onClick=${() => boss(g.paused ? 'resume' : 'pause')} />
+      ${!g.paused && html`<${Tool} k="skip" label="跳过这一步" onClick=${() => (risky ? setAsk(true) : boss('skip'))} />`}`}
+    <${Tool} k="menu" label="菜单" onClick=${onMenu} /></div>
+    ${ask && html`<${Confirm} title="跳过这一步？" text="还没操作的人，这一步算没有行动。" yes="跳过" onYes=${() => boss('skip')} onClose=${() => setAsk(false)} />`}
+  </header>`;
+}
+
+const deckIds = deck => ROLE_IDS.filter(x => deck.includes(x));
+
+// ---------- 多手机：一个房间 ----------
+function RoomScreen({ id, leave }) {
+  const [s, setS] = useState(null);
+  const [lost, setLost] = useState(false);
+  const [sheet, setSheet] = useState('');
+  const [voice, setVoice] = useState(store.get('voice', null));
+  const [wind, setWind] = useState(store.get('wind', true));
+  const conn = useRef(null);
+  useStay();
+  useEffect(() => {
+    const c = new Room(id, { state: setS, gone: m => { toast(m); leave(); }, lost: setLost });
+    conn.current = c;
+    return () => c.close();
+  }, [id.r, id.t]);
+  const now = () => (conn.current ? conn.current.now() : Date.now());
+  const run = (a, more) => conn.current.do(a, more).catch(e => toast(e.message));
+  const room = s && s.room;
+  const g = s && s.game;
+  const host = !!room && room.host;
+  const speaking = voice === null ? host : voice;
+  useCloth(g ? (g.over ? g.over.win === 'wolf' : isDark(g)) : !room, !!g && isDark(g) && !g.over && g.rules.pace === 'voice', !!g && g.stage !== 'deal');
+  useJudge(g, now, speaking, wind);
+  const addr = useAddress(sheet === 'qr');
+
+  if (!s || s.claim) return html`<main class="gate"><h1>${s ? '等法官同意' : '正在连接'}</h1><p class="hint">${s ? '请法官在手机上点“同意”。' : '如果一直连不上，请检查 WiFi。'}</p><button class="btn line" onClick=${leave}>回首页</button></main>`;
+  const act = (btn, pick, ask) => conn.current.do('ans', { id: ask.id, btn, pick });
+  return html`<div class="app">
+    <${TopBar} title=${g ? phaseName(g) : `房间 ${room.code}`} g=${g} boss=${host ? run : null} onMenu=${() => setSheet('menu')} />
+    ${lost && html`<p class="alert">连接断了，正在重新连。</p>`}
+    ${!lost && !host && !room.hostOn && html`<p class="alert">${room.hostName}（法官）掉线了。<button onClick=${() => run('takeover')}>我来当法官</button></p>`}
+    ${room.claims.map(c => html`<p class="alert" key=${c.id}>${c.name}想接回 ${c.seat} 号座位。<button onClick=${() => run('claim', { id: c.id, ok: true })}>同意</button><button onClick=${() => run('claim', { id: c.id, ok: false })}>不同意</button></p>`)}
+    ${!g ? html`<${Lobby} s=${s} run=${run} />`
+      : g.over && g.stage === 'over' ? html`<${Over} g=${g}>${host ? html`<button class="btn" onClick=${() => run('start')}>再来一局</button><button class="btn line" onClick=${() => run('lobby')}>换身份或座位</button>` : html`<p class="hint">等 ${room.hostName}开下一局。</p>`}</${Over}>`
+        : html`<${Table} g=${g} now=${now} act=${act} day=${(k, to) => conn.current.do('day', { k, s: to })} />`}
+    ${sheet === 'menu' && html`<${Sheet} title="菜单" onClose=${() => setSheet('')}>
+      <${Switch} on=${speaking} set=${v => { setVoice(v); store.set('voice', v); }} text="这部手机播放法官的声音" hint="一般只开法官那一部。" />
+      ${speaking && html`<${Switch} on=${wind} set=${v => { setWind(v); store.set('wind', v); }} text="夜里放风声" hint="盖住点屏幕的声音。" />`}
+      <div class="acts col">
+        ${g && html`<button class="btn line" onClick=${() => setSheet('deck')}>这局有哪些身份</button>`}
+        ${host && g && html`<button class="btn line" onClick=${() => setSheet('qr')}>二维码（给掉线的人）</button>`}
+        ${host && g && !g.over && html`<button class="btn line" onClick=${() => setSheet('end')}>结束这一局</button>`}
+        ${(!g || g.over || !room.me.seat) && html`<button class="btn line" onClick=${() => { run('leave'); leave(); }}>离开房间</button>`}
+      </div></${Sheet}>`}
+    ${sheet === 'deck' && g && html`<${Book} only=${deckIds(g.deck)} onClose=${() => setSheet('')} />`}
+    ${sheet === 'qr' && html`<${Sheet} title=${`房间 ${room.code}`} onClose=${() => setSheet('')}>${addr.url ? html`<div class="qr-big"><${QR} text=${`${addr.url}/?r=${room.code}`} /></div><p class="lead">${addr.url}</p>` : html`<p class="lead">没有网络。</p>`}<p class="hint">掉线的人重新扫码，选自己的座位，你点同意就能接着玩。</p></${Sheet}>`}
+    ${sheet === 'end' && html`<${Confirm} title="结束这一局？" text="大家会回到等候室，这局不算输赢。" yes="结束" bad onYes=${() => run('lobby')} onClose=${() => setSheet('')} />`}
+  </div>`;
+}
+
+// ---------- 一部手机 ----------
+function SoloScreen({ first, leave, setup }) {
+  const [ref, touch] = useSolo(first);
+  const [sheet, setSheet] = useState('');
+  const [voice, setVoice] = useState(store.get('voice.solo', true));
+  const [wind, setWind] = useState(store.get('wind', true));
+  const g = ref.current;
+  const v = view(g, 0);
+  useStay();
+  useCloth(g.over ? g.over.win === 'wolf' : isDark(g), isDark(g) && !g.over, g.stage !== 'deal');
+  useJudge(v, Date.now, voice, wind, true);
+  const boss = a => { soloDo[a](g); touch(); };
+  const again = () => { ref.current = soloDeal(store.get('solo.cfg', null) || { n: g.n, board: 'custom', roles: g.deck, rules: g.rules }, g.order.map(s => g.p[s].name)); touch(); };
+  const quit = () => { store.del('solo.game'); leave(); };
+  return html`<div class="app">
+    <${TopBar} title=${phaseName(v)} g=${v} boss=${boss} onMenu=${() => setSheet('menu')} />
+    <${Solo} g=${g} touch=${touch} onAgain=${again} onSetup=${() => { store.del('solo.game'); setup(); }} />
+    ${sheet === 'menu' && html`<${Sheet} title="菜单" onClose=${() => setSheet('')}>
+      <${Switch} on=${voice} set=${x => { setVoice(x); store.set('voice.solo', x); }} text="播放法官的声音" />
+      <${Switch} on=${wind} set=${x => { setWind(x); store.set('wind', x); }} text="夜里放风声" hint="盖住点屏幕和挪动的声音。" />
+      <div class="acts col">
+        <button class="btn line" onClick=${() => setSheet('deck')}>这局有哪些身份</button>
+        ${!g.over && g.stage !== 'deal' && g.stage !== 'night' && html`<button class="btn line" onClick=${() => setSheet('forgot')}>有人忘了身份</button>`}
+        <button class="btn line" onClick=${() => setSheet('end')}>结束这一局</button>
+      </div></${Sheet}>`}
+    ${sheet === 'forgot' && html`<${Forgot} g=${g} onClose=${() => setSheet('')} />`}
+    ${sheet === 'deck' && html`<${Book} only=${deckIds(g.deck)} onClose=${() => setSheet('')} />`}
+    ${sheet === 'end' && html`<${Confirm} title="结束这一局？" text="这局不算输赢。" yes="结束" bad onYes=${quit} onClose=${() => setSheet('')} />`}
+  </div>`;
+}
+
+// ---------- 总入口 ----------
+const Plain = ({ night, children }) => { useCloth(night, false); return children; };
+
+function App() {
+  const code = (/[?&]r=(\d{4})/.exec(location.search) || [])[1] || '';
+  const [mode, setMode] = useState(''); // server：有房间服务器；solo：只有这个网页
+  const [page, setPage] = useState(() => { const r = store.get('room', null); return r && (!code || code === r.r) ? { k: 'room', id: r } : code ? { k: 'join' } : { k: 'home' }; });
+  const [sheet, setSheet] = useState('');
+  const [note, setNote] = useState('');
+  useEffect(() => {
+    let t = 0;
+    onToast(x => { setNote(x); clearTimeout(t); t = setTimeout(() => setNote(''), 3200); });
+    net().then(d => setMode(d && 'urls' in d ? 'server' : 'solo')).catch(() => setMode('solo'));
+  }, []);
+  const home = () => { store.del('room'); if (location.search.includes('r=')) history.replaceState(null, '', location.pathname + (native ? '?app=1' : '')); setPage({ k: 'home' }); };
+  const enter = id => { store.set('room', id); setPage({ k: 'room', id }); };
+  const make = async name => {
+    setSheet('');
+    try {
+      const d = await post('/api/new', { name });
+      const cfg = store.get('cfg', null);
+      if (cfg) await post('/api/do', { ...d, a: 'setup', ...cfg }).catch(() => {});
+      enter({ r: d.r, t: d.t });
+    } catch (e) { toast(e.message); }
+  };
+  let body;
+  if (page.k === 'room') body = html`<${RoomScreen} key=${page.id.t} id=${page.id} leave=${home} />`;
+  else if (page.k === 'join') body = html`<${Plain} night><${Join} code=${code} onIn=${enter} onBack=${home} /></${Plain}>`;
+  else if (page.k === 'setup') body = html`<${Plain}><${SoloSetup} onBack=${home} onStart=${g => { store.set('solo.game', g); setPage({ k: 'solo', g }); }} /></${Plain}>`;
+  else if (page.k === 'solo') body = html`<${SoloScreen} first=${page.g} leave=${home} setup=${() => setPage({ k: 'setup' })} />`;
+  else body = html`<${Plain} night><${Home} mode=${mode} saved=${savedSolo()} onResume=${() => setPage({ k: 'solo', g: savedSolo() })} onNew=${() => setSheet('new')} onJoin=${() => setPage({ k: 'join' })}
+      onSolo=${() => setPage({ k: 'setup' })} onBook=${() => setSheet('book')} onHelp=${() => setSheet('help')} /></${Plain}>`;
+  return html`<${Defs} /><div class="cloth" aria-hidden="true"><div class="dye"><svg viewBox="0 0 400 60" preserveAspectRatio="none"><path class="wet" d="M0 60V26c40-22 70-20 110-6s80 16 120-2 80-22 120-6 40 14 50 12v36z" /><path d="M0 60V40c50-14 90-10 130 2s70 8 110-6 80-12 110 0 40 6 50 4v20z" /></svg></div></div>
+    ${body}
+    ${sheet === 'new' && html`<${NameSheet} title="开房间" ok="开房间" onOk=${make} onClose=${() => setSheet('')} />`}
+    ${sheet === 'book' && html`<${Book} onClose=${() => setSheet('')} />`}
+    ${sheet === 'help' && html`<${Help} onClose=${() => setSheet('')} />`}
+    <p class=${cls('toast', note && 'show')} role="status">${note}</p>`;
+}
+
+const root = document.getElementById('app');
+root.textContent = '';
+render(html`<${App} />`, root);
