@@ -12,19 +12,34 @@ import { view } from './core/engine.js';
 import { ROLE_IDS } from './core/roles.js';
 
 // ---------- 屏幕常亮 ----------
+// 正规的办法只有 https 网页能用，而且有的环境会拒绝；不行就循环播放一小段没有声音的视频。
 let awake = null;
 let film = null;
+let refused = !navigator.wakeLock;
 async function stayAwake() {
   if (native) return;
-  try {
-    if (navigator.wakeLock) { if (!awake || awake.released) awake = await navigator.wakeLock.request('screen'); return; }
-  } catch (e) { /* 换下面的办法 */ }
-  if (!film && !document.getElementById('nosleep')) {
+  if (!refused) {
+    try { if (!awake || awake.released) awake = await navigator.wakeLock.request('screen'); return; } catch (e) {
+      if (document.visibilityState !== 'visible') return;
+      refused = true;
+    }
+  }
+  if (film) { if (film.paused) film.play().catch(() => {}); return; }
+  if (window.NoSleep) {
+    try { delete Navigator.prototype.wakeLock; } catch (e) { /* 删不掉就算了 */ } // 不然它还是会去用被拒绝的办法
+    film = new window.NoSleep().noSleepVideo || null;
+    if (!film) return;
+    film.className = 'film'; // 铺满页面、压在布下面：新的浏览器只认看得见的视频
+    film.setAttribute('aria-hidden', 'true');
+    document.body.append(film);
+    film.play().catch(() => {});
+  } else if (!document.getElementById('nosleep')) {
     const s = document.createElement('script');
     s.id = 'nosleep';
     s.src = 'vendor/nosleep.js';
+    s.onload = () => { if (playing) stayAwake(); };
     document.head.append(s);
-  } else if (!film && window.NoSleep) { film = new window.NoSleep(); film.enable().catch(() => { film = null; }); }
+  }
 }
 let playing = false;
 const poke = () => { sound.unlock(); if (playing) stayAwake(); };
@@ -74,7 +89,7 @@ function useStay() {
     push();
     const back = () => { push(); toast('要离开，请点右上角的菜单'); };
     addEventListener('popstate', back);
-    return () => { playing = false; removeEventListener('popstate', back); if (awake) { awake.release().catch(() => {}); awake = null; } if (film) { film.disable(); film = null; } };
+    return () => { playing = false; removeEventListener('popstate', back); if (awake) { awake.release().catch(() => {}); awake = null; } if (film) film.pause(); };
   }, []);
 }
 
