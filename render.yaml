@@ -1,0 +1,15 @@
+# 狼人杀放到网上（render.com 免费版）用的配置。和冰原列车无关。
+services:
+  - type: web
+    name: langrensha
+    runtime: node
+    plan: free
+    rootDir: werewolf
+    buildCommand: "true"
+    startCommand: node server.mjs
+    healthCheckPath: /api/net
+    envVars:
+      - key: ONLINE
+        value: "1"
+      - key: NODE_VERSION
+        value: "22"

@@ -34,7 +34,7 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
     const mine = waiters.filter(w => w.room === room);
     if (!mine.length) return;
     waiters = waiters.filter(w => w.room !== room);
-    for (const w of mine) w.reply(200, sight(room, w.m));
+    for (const w of mine) if (w.m) w.reply(200, sight(room, w.m)); else w.reply();
   }
 
   function sight(room, m) {
@@ -60,7 +60,7 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
     if (!room) no('找不到这个房间，可能已经关闭了', 404);
     return room;
   };
-  const who = (room, t) => room.members.find(m => m.token === t) || no('你不在这个房间里', 403);
+  const who = (room, t) => room.members.find(m => m.token === t) || no((room.refused || []).includes(t) ? '法官没有同意，请重新扫码' : '你不在这个房间里', 403);
 
   function freeSeat(room) {
     for (let s = 1; s <= room.n; s++) if (!room.members.some(m => m.seat === s)) return s;
@@ -174,7 +174,7 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
       const c = room.claims.find(x => x.id === +b.id);
       if (!c) return;
       room.claims = room.claims.filter(x => x !== c);
-      if (!b.ok) return;
+      if (!b.ok) { room.refused = [...(room.refused || []).slice(-8), c.token]; return; }
       const seat = room.members.find(x => x.seat === c.seat);
       if (seat) { seat.token = c.token; seat.seen = now(); }
     },

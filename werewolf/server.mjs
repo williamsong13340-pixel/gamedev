@@ -99,5 +99,7 @@ server.listen(PORT, '0.0.0.0', () => {
   if (ONLINE) return;
   console.log(`  这台电脑上打开：  http://localhost:${PORT}`);
   for (const u of urls) console.log(`  手机上打开：      ${u}`);
-  console.log('\n  手机要和电脑连同一个 WiFi（或同一个热点）。\n');
+  console.log('\n  手机要和电脑连同一个 WiFi（或同一个热点）。');
+  if (process.platform === 'win32') console.log('  如果弹出防火墙提示，请点“允许”，不然手机打不开。');
+  console.log('');
 });

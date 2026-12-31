@@ -1,0 +1,89 @@
+// 房间：开房、加入、换座、断线、接回座位、换法官、存盘
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHub } from '../web/core/hub.js';
+import { randomAnswer, rng } from './bots.js';
+
+function world() {
+  const w = { t: 1e6 };
+  w.hub = createHub({ now: () => w.t });
+  w.call = (method, path, data) => new Promise(ok => { w.hub.handle({ method, path, query: method === 'GET' ? data : {}, body: method === 'POST' ? data : {} }, (s, d) => ok({ s, ...JSON.parse(JSON.stringify(d)) })); });
+  w.post = (path, d) => w.call('POST', path, d);
+  w.go = ms => { for (let i = 0; i < ms; i += 200) { w.t += 200; w.hub.tick(); } };
+  return w;
+}
+async function room(w, n = 6) {
+  const h = await w.post('/api/new', { name: '阿明' });
+  const T = [h.t];
+  for (let i = 1; i < n; i++) T.push((await w.post('/api/join', { r: h.r, name: `朋友${i}` })).t);
+  const act = (i, a, more) => w.post('/api/do', { r: h.r, t: T[i], a, ...more });
+  const see = i => w.call('GET', '/api/poll', { r: h.r, t: T[i], v: -1 });
+  return { r: h.r, T, act, see };
+}
+
+test('开房、坐下、只有法官能开始', async () => {
+  const w = world(); const m = await room(w, 5);
+  assert.equal((await m.act(1, 'start')).s, 403);
+  const e = await m.act(0, 'start'); assert.equal(e.s, 400); assert.match(e.err, /还差 1 个人/);
+  await w.post('/api/join', { r: m.r, name: '第六个' });
+  assert.equal((await m.act(0, 'start')).s, 200);
+  const v = await m.see(2); assert.equal(v.game.stage, 'deal'); assert.equal(v.game.me.s, 3); assert.equal(v.room.host, false);
+  assert.equal((await m.act(0, 'setup', { n: 7 })).s, 400);
+});
+test('换座位、改名字、请人离开、法官只当法官', async () => {
+  const w = world(); const m = await room(w, 4);
+  assert.equal((await m.act(1, 'sit', { seat: 1 })).s, 400); assert.equal((await m.act(1, 'sit', { seat: 6 })).s, 200);
+  await m.act(1, 'name', { name: '  很长很长很长很长的名字  ' }); let v = await m.see(1); assert.equal(v.room.me.name.length, 8); assert.equal(v.room.me.seat, 6);
+  await m.act(0, 'kick', { id: v.room.me.id }); assert.equal((await m.see(1)).s, 403);
+  await m.act(0, 'sit', { seat: 0 }); v = await m.see(0); assert.equal(v.room.me.seat, 0); assert.equal(v.room.host, true);
+  assert.equal((await m.act(2, 'name', { name: ' \u200b ' })).s, 400);
+});
+test('设置：人数、板子、规则，乱写的不理', async () => {
+  const w = world(); const m = await room(w, 1);
+  await m.act(0, 'setup', { board: 'love', rules: { talkSec: 60, win: '乱写', solo: true, __proto__: { x: 1 }, nightSec: -5 } });
+  let v = await m.see(0); assert.equal(v.room.board, 'love'); assert.equal(v.room.rules.talkSec, 60); assert.equal(v.room.rules.win, 'city'); assert.equal(v.room.rules.solo, false); assert.equal(v.room.rules.nightSec, 45);
+  await m.act(0, 'setup', { n: 9 }); v = await m.see(0); assert.equal(v.room.roles.length, 9);
+  await m.act(0, 'setup', { board: 'custom', roles: ['wolf', '不存在'] }); assert.equal((await m.act(0, 'start')).s, 400);
+  assert.equal((await m.act(0, 'setup', { n: 99 })).s, 409);
+});
+test('掉线后换一部手机：法官同意才能接回座位，旧手机失效', async () => {
+  const w = world(); const m = await room(w); await m.act(0, 'start');
+  const list = await w.post('/api/join', { r: m.r, name: '朋友2' }); assert.equal(list.busy, true); assert.equal(list.seats.length, 6);
+  const c = await w.post('/api/join', { r: m.r, name: '朋友2', seat: 3 }); assert.equal(c.claim, true);
+  const before = m.T[2];
+  let p = null; w.call('GET', '/api/poll', { r: m.r, t: c.t, v: 0 }).then(x => { p = x; }); w.go(2000); await null; await null; assert.deepEqual(p, { s: 200, claim: true });
+  const v = await m.see(0); assert.equal(v.room.claims.length, 1); assert.equal((await m.see(1)).room.claims.length, 0);
+  assert.equal((await m.act(1, 'claim', { id: v.room.claims[0].id, ok: true })).s, 403);
+  await m.act(0, 'claim', { id: v.room.claims[0].id, ok: true });
+  m.T[2] = c.t; assert.equal((await m.see(2)).game.me.s, 3);
+  m.T[2] = before; assert.equal((await m.see(2)).s, 403);
+});
+test('法官掉线以后别人可以接手', async () => {
+  const w = world(); const m = await room(w);
+  assert.equal((await m.act(1, 'takeover')).s, 400);
+  for (let i = 0; i < 4; i++) { w.go(10000); await m.see(1); }
+  assert.equal((await m.see(1)).room.hostOn, false);
+  assert.equal((await m.act(1, 'takeover')).s, 200); assert.equal((await m.see(1)).room.host, true); assert.equal((await m.see(0)).room.host, false);
+});
+test('长轮询：没变化等 20 秒，有变化马上回', async () => {
+  const w = world(); const m = await room(w, 2); w.go(5000);
+  const v = await m.see(0); let got = null; const ask = () => { got = null; w.call('GET', '/api/poll', { r: m.r, t: m.T[0], v: v.v }).then(x => { got = x; }); };
+  ask(); w.go(19000); await 0; await 0; assert.equal(got, null); w.go(1400); await 0; await 0; assert.equal(got.v, v.v); assert.equal(got.room, undefined);
+  ask(); await m.act(1, 'sit', { seat: 5 }); await 0; await 0; assert(got.room.members.some(x => x.seat === 5));
+});
+test('存盘再读回来，接着玩到结束', async () => {
+  const w = world(); const m = await room(w); await m.act(0, 'setup', { rules: { pace: 'fast', wordsSec: 0 } }); await m.act(0, 'start');
+  const r = rng(3); let over = null;
+  for (let i = 0; i < 4000 && !over; i++) {
+    if (i % 50 === 25) { const d = JSON.parse(JSON.stringify(w.hub.dump())); w.hub = createHub({ now: () => w.t }); w.hub.load(d); }
+    for (let s = 0; s < 6; s++) { const v = await m.see(s); if (v.game.over) { over = v.game.over; break; } if (v.game.ask) await m.act(s, 'ans', { id: v.game.ask.id, ...randomAnswer(v.game.ask, r) }); }
+    w.go(1000);
+  }
+  assert(over); assert.equal((await m.act(0, 'start')).s, 200); assert.equal((await m.see(1)).game.stage, 'deal');
+});
+test('乱七八糟的请求不会让程序出错', async () => {
+  const w = world(); const m = await room(w); await m.act(0, 'start');
+  for (const a of ['constructor', '__proto__', 'toString', '', null, {}, 'ans', 'day', 'claim', 'sit']) for (const more of [{}, { id: {}, btn: [], pick: 'x' }, { k: '__proto__', s: 'NaN' }, { seat: 1.5 }]) { const x = await m.act(1, a, more); assert.notEqual(x.s, 500, JSON.stringify([a, more, x])); }
+  for (const p of ['/api/none', '/api/new', '/api/join', '/api/do']) for (const b of [{}, { r: '__proto__' }, { r: m.r }, { r: m.r, t: {} }]) assert.notEqual((await w.post(p, b)).s, 500);
+  assert.equal((await w.call('GET', '/api/do', {})).s, 405);
+});

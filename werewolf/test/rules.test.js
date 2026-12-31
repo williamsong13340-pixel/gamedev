@@ -1,0 +1,169 @@
+// 每个身份和互相影响的规则，一条一条测
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { table, night, day, go, out, win } from './kit.js';
+import { dayAct, dayPower, view, skip } from '../web/core/engine.js';
+
+const eq = assert.deepEqual;
+const asked = (t, k) => t.asked.filter(a => a.k === k);
+
+test('狼人袭击、女巫救人、守卫守护', () => {
+  eq(out(night(table('wolf wolf seer witch villager villager'), { knife: 5 })), [5]);
+  const t = night(table('wolf wolf seer witch villager villager'), { knife: 5, witch: 'save' });
+  eq(out(t), []); assert(t.said.includes('peace'));
+  eq(out(night(table('wolf wolf seer guard villager villager'), { knife: 5, guard: 5 })), []);
+});
+test('又守又救，还是会出局；守卫挡不住毒药', () => {
+  eq(out(night(table('wolf wolf witch guard villager villager'), { knife: 5, guard: 5, witch: 'save' })), [5]);
+  eq(out(night(table('wolf wolf witch guard villager villager'), { knife: 'skip', guard: 5, witch: 5 })), [5]);
+});
+test('守卫不能连续两晚守同一人；女巫每晚只能用一瓶、每瓶只能用一次', () => {
+  const t = night(table('wolf wolf witch guard villager villager villager'), { knife: 5, guard: 6, witch: 'save' });
+  day(t);
+  night(t, { knife: 5, guard: 5 });
+  assert(!asked(t, 'guard')[0].from.includes(6));
+  const w = asked(t, 'witch')[0];
+  assert(!w.btns.includes('save')); assert.equal(w.title, '解药已经用掉了');
+  eq(out(t), []);
+});
+test('女巫第一夜能自救，第二夜不能；可以改成一直不能', () => {
+  eq(out(night(table('wolf wolf witch seer villager villager'), { knife: 3, witch: 'save' })), []);
+  assert(!asked(night(table('wolf wolf witch seer villager villager'), { knife: 3 }), 'witch')[0].btns.includes('') );
+  const never = night(table('wolf wolf witch seer villager villager', { witchSelf: 'never' }), { knife: 3 });
+  assert(!asked(never, 'witch')[0].btns.includes('save')); eq(out(never), [3]);
+  const t = night(table('wolf wolf witch seer villager villager'), {}); day(t); night(t, { knife: 3 });
+  assert(!asked(t, 'witch')[0].btns.includes('save'));
+});
+test('猎人被袭击能开枪，被毒不能；没有技能的人出局也要看手机', () => {
+  eq(out(night(table('wolf wolf hunter witch villager villager'), { knife: 3, shoot: 1 })), [1, 3]);
+  const t = night(table('wolf wolf hunter witch villager villager'), { witch: 3 });
+  eq(out(t), [3]); assert.equal(asked(t, 'shoot').length, 0); assert.equal(asked(t, 'dead').length, 1);
+  assert.equal(asked(night(table('wolf wolf hunter witch villager villager'), { knife: 5 }), 'dead').length, 1);
+});
+test('先判胜负再开枪：猎人是最后一个好人时，不能翻盘', () => {
+  const t = night(table('wolf wolf hunter villager villager villager'), { knife: 4 }); day(t, { 1: 5, 2: 5 });
+  night(t, { knife: 6 }); // 只剩两只狼和猎人
+  assert.equal(win(t), null);
+  day(t); night(t, { knife: 3, shoot: 1 });
+  assert.equal(win(t), 'wolf'); eq(t.g.over.why, 'city'); assert(t.g.p[1].alive);
+});
+test('狼王被投出局能带人，自爆不能；白狼王自爆能带人', () => {
+  let t = night(table('wolf wolfking seer witch villager villager')); day(t, { 1: 2, 3: 2, 4: 2 }, { shoot: 3 }); eq(out(t), [2, 3]);
+  t = night(table('wolf wolfking seer witch villager villager')); dayAct(t.g, 2, 'boom', 0, t.now); const r = t.g.round; go(t, { shoot: 3 }, g => g.round > r); eq(out(t), [2]); assert(!t.said.includes('vote'));
+  t = night(table('wolf whitewolf seer witch villager villager')); dayAct(t.g, 2, 'boom', 3, t.now); go(t, {}, g => g.round > 1); eq(out(t), [2, 3]);
+});
+test('狼美人：投票出局带走被魅惑的人，他不能开枪；决斗出局不带人；不能自爆，狼也不能袭击她', () => {
+  let t = night(table('wolf beauty seer hunter villager villager'), { charm: 4 });
+  assert(!asked(t, 'knife')[0].from.includes(2)); assert.equal(dayPower(t.g, 2), null);
+  day(t, { 1: 2, 3: 2, 5: 2 }, { shoot: 1 }); eq(out(t), [2, 4]);
+  t = night(table('wolf beauty seer knight villager villager'), { charm: 5 }); dayAct(t.g, 4, 'duel', 2, t.now); go(t, {}, g => g.round > 1); eq(out(t), [2]);
+  t = night(table('wolf beauty seer witch villager villager'), { charm: 5, witch: 2 }); eq(out(t), [2, 5]);
+});
+test('隐狼：预言家看是好人，熊和狐狸闻不到；同伴不知道他，他知道同伴；同伴出局后由他袭击', () => {
+  let t = night(table('wolf hidden seer bear villager villager'), { seer: 2 });
+  assert.equal(asked(t, 'told')[0].show.res, 'good');
+  assert(!JSON.stringify(view(t.g, 1).me.facts).includes('"s":2')); assert(JSON.stringify(view(t.g, 2).me.facts).includes('"s":1'));
+  t = night(table('villager hidden bear villager wolf villager')); assert(t.said.includes('nogrowl'));
+  t = night(table('hidden wolf seer witch villager villager')); day(t, { 3: 2, 4: 2, 5: 2 }); night(t, { knife: 5 });
+  eq(asked(t, 'knife').map(a => a.s), [1]); eq(out(t), [2, 5]);
+});
+test('种狼：感染以后不死，变成狼人；守卫守住就感染失败，机会用掉', () => {
+  let t = night(table('seed seer guard hunter villager villager'), { knife: 2, infect: 'yes' });
+  eq(out(t), []); assert.equal(t.g.p[2].camp, 'wolf'); assert.equal(t.g.p[2].role, 'wolf'); assert(t.said.includes('infected')); assert.equal(asked(t, 'recheck').length, 6);
+  day(t); night(t, { knife: 5 }); eq(asked(t, 'knife').map(a => a.s), [1, 2]); eq(out(t), [5]); assert.equal(asked(t, 'infect').length, 0);
+  t = night(table('seed seer guard hunter villager villager'), { knife: 2, infect: 'yes', guard: 2 }); assert.equal(t.g.p[2].camp, 'good'); assert(t.g.mem.infected);
+});
+test('梦魇：被恐惧的预言家不能查；恐惧同伴狼人不能袭击；被恐惧的猎人不能开枪；不能连续恐惧同一人', () => {
+  let t = night(table('wolf nightmare seer witch guard villager'), { nightmare: 3 });
+  assert.equal(asked(t, 'seer').length, 0); assert.equal(asked(t, 'idle').length, 1);
+  day(t); night(t); assert(!asked(t, 'nightmare')[0].from.includes(3));
+  t = night(table('wolf nightmare seer witch guard villager'), { nightmare: 1, knife: 6 }); assert.equal(asked(t, 'knife').length, 0); eq(out(t), []);
+  t = night(table('wolf nightmare seer hunter guard villager'), { nightmare: 4, knife: 4, shoot: 1 }); eq(out(t), [4]);
+});
+test('石像鬼：看到具体身份，和狼人互不认识，狼人全出局后由他袭击', () => {
+  const t = night(table('wolf gargoyle seer witch villager villager'), { gargoyle: 3 });
+  assert.equal(asked(t, 'told')[0].show.role, 'seer'); assert(!JSON.stringify(view(t.g, 1).me.facts).includes('"s":2')); assert(!JSON.stringify(view(t.g, 2).me.facts).includes('"s":1'));
+  day(t, { 3: 1, 4: 1, 5: 1 }); night(t, { knife: 5 }); eq(asked(t, 'knife').map(a => a.s), [2]); eq(out(t), [1, 5]);
+});
+test('恶灵骑士：夜里不死；预言家查他或女巫毒他会出局，只反伤一次，同时发生算预言家', () => {
+  eq(out(night(table('wolf evilknight seer witch villager villager'), { seer: 2 })), [3]);
+  eq(out(night(table('wolf evilknight seer witch villager villager'), { witch: 2 })), [4]);
+  eq(out(night(table('wolf evilknight seer witch villager villager'), { seer: 2, witch: 2 })), [3]);
+  const t = night(table('wolf evilknight seer witch villager villager'), { witch: 2 }); day(t); night(t, { seer: 2 }); eq(out(t), [4]);
+});
+test('白痴：第一次被投出局翻牌留下，以后不能投票', () => {
+  const t = night(table('wolf wolf seer idiot villager villager')); day(t, { 1: 4, 2: 4, 5: 4 }); eq(out(t), []); assert.equal(t.g.p[4].shown, 'idiot');
+  night(t); day(t, { 1: 4, 2: 4 }); assert(!asked(t, 'vote').some(a => a.s === 4)); eq(out(t), [4]);
+});
+test('骑士：决斗赢了直接天黑；输了自己出局，白天继续；只能一次', () => {
+  let t = night(table('wolf wolf knight witch villager villager')); dayAct(t.g, 3, 'duel', 1, t.now); go(t, {}, g => g.round > 1); eq(out(t), [1]); assert(!t.said.includes('vote')); assert.equal(dayPower(t.g, 3), null);
+  t = night(table('wolf wolf knight witch villager villager')); dayAct(t.g, 3, 'duel', 5, t.now); day(t, { 4: 1, 5: 1, 6: 1 }); eq(out(t), [1, 3]);
+});
+test('守墓人第二夜起知道被投出局的人是好是坏', () => {
+  const t = night(table('wolf wolf gravekeeper witch villager villager')); assert.equal(asked(t, 'gravekeeper').length, 0);
+  day(t, { 3: 1, 4: 1, 5: 1 }); night(t); assert.match(asked(t, 'gravekeeper')[0].title, /1 号是狼人/);
+});
+test('禁言长老：第二天那个人不发言，但可以投票', () => {
+  const t = night(table('wolf wolf silencer witch villager villager', { talk: 'turns' }), { silencer: 5 }); assert(t.said.includes('hush:5'));
+  day(t, { 5: 1 }); assert(!asked(t, 'speak').some(a => a.s === 5)); assert(asked(t, 'vote').some(a => a.s === 5));
+});
+test('摄梦人：梦游的人不死；连续两晚会死；摄梦人出局时一起出局', () => {
+  let t = night(table('wolf wolf dreamer witch villager villager'), { dreamer: 5, knife: 5 }); eq(out(t), []);
+  day(t); night(t, { dreamer: 5 }); eq(out(t), [5]);
+  eq(out(night(table('wolf wolf dreamer witch villager villager'), { dreamer: 5, knife: 3 })), [3, 5]);
+});
+test('魔术师：袭击和查验都落到换过去的人身上；号码只能换一次', () => {
+  const t = night(table('wolf wolf magician seer villager villager'), { magician: [1, 5], knife: 5, seer: 5 }); eq(out(t), [1]); assert.equal(asked(t, 'told')[0].show.res, 'wolf');
+  day(t); night(t); assert(!asked(t, 'magician')[0].from.some(s => s === 1 || s === 5));
+});
+test('猎魔人：第二夜起，猎中狼他死，猎错自己死；毒药无效', () => {
+  let t = night(table('wolf wolf demonhunter witch villager villager'), { witch: 3 }); eq(out(t), []); assert.equal(asked(t, 'demonhunter').length, 0);
+  day(t); night(t, { demonhunter: 1 }); eq(out(t), [1]);
+  t = night(table('wolf wolf demonhunter witch villager villager')); day(t); night(t, { demonhunter: 5 }); eq(out(t), [3]);
+});
+test('乌鸦：被诅咒的人多一票', () => {
+  const t = night(table('wolf wolf crow witch villager villager'), { crow: 1 }); day(t, { 3: 1, 2: 4 }); eq(out(t), [1]); assert(t.said.includes('hex:1'));
+});
+test('驯熊师和狐狸', () => {
+  assert(night(table('wolf bear villager wolf seer villager')).said.includes('growl')); assert(night(table('villager bear villager wolf wolf villager')).said.includes('nogrowl'));
+  const t = night(table('wolf wolf villager fox villager villager'), { fox: 4 }); assert.equal(asked(t, 'told')[0].show.res, 'clear'); day(t); night(t, { fox: 1 }); assert.equal(asked(t, 'fox').length, 0);
+});
+test('长老：第一次袭击不死；被投出局后神职失去技能', () => {
+  let t = night(table('wolf wolf elder witch villager villager'), { knife: 3 }); eq(out(t), []); day(t); night(t, { knife: 3 }); eq(out(t), [3]);
+  t = night(table('wolf wolf elder seer villager villager')); day(t, { 1: 3, 2: 3, 5: 3 }); night(t); assert.equal(asked(t, 'seer').length, 0);
+});
+test('丘比特：情侣一起出局；一狼一好人时是第三方，别人全出局才赢', () => {
+  let t = night(table('wolf wolf cupid seer witch villager'), { cupid: [4, 6], knife: 4 }); eq(out(t), [4, 6]);
+  t = night(table('wolf wolf cupid seer witch villager'), { cupid: [1, 6], knife: 4 }); day(t, { 1: 2, 6: 2, 3: 2 }); assert.equal(win(t), null); night(t, { knife: 5 }); assert.equal(win(t), 'lovers'); eq(t.g.over.seats, [1, 3, 6]);
+});
+test('开局要选人的板子，其他人也要点一下', () => {
+  const t = night(table('wolf wolf cupid seer witch villager')); eq(asked(t, 'decoy').map(a => a.s), [1, 2, 4, 5, 6]); eq(asked(t, 'cupid').map(a => a.s), [3]);
+  assert.equal(asked(night(table('wolf wolf seer witch villager villager')), 'decoy').length, 0);
+});
+test('野孩子：榜样出局后变狼人；混血儿：跟着选中的人赢', () => {
+  let t = night(table('wolf wildchild seer witch hunter villager'), { wildchild: 6, knife: 6 }); assert.equal(t.g.p[2].camp, 'wolf'); day(t); night(t, { knife: 3 }); eq(asked(t, 'knife').map(a => a.s), [1, 2]);
+  t = night(table('wolf halfblood seer witch villager villager'), { halfblood: 1, seer: 2 }); assert.equal(asked(t, 'told')[0].show.res, 'good'); day(t, { 3: 1, 4: 1, 5: 1 }); assert.equal(win(t), 'good'); assert(!t.g.over.seats.includes(2));
+});
+test('盗贼：底牌有狼必须选狼', () => {
+  const t = night(table('wolf thief seer hunter guard villager', {}, 'wolf witch')); const a = asked(t, 'thief')[0]; eq(a.btns, ['c0']); assert.equal(t.g.p[2].role, 'wolf'); assert.equal(asked(t, 'decoy').some(x => x.s === 2), false);
+});
+test('小丑被投出局就赢；炸弹人炸死投他的人', () => {
+  let t = night(table('wolf wolf jester seer witch hunter')); day(t, { 1: 3, 2: 3, 4: 3 }); assert.equal(win(t), 'jester');
+  t = night(table('wolf wolf jester seer witch hunter'), { knife: 3 }); assert.equal(win(t), null);
+  t = night(table('wolf wolf bomber seer witch hunter')); day(t, { 1: 3, 6: 3 }, { shoot: 4 }); eq(out(t), [1, 3, 6]);
+});
+test('胜负：屠城、屠边、狼人追平', () => {
+  let t = night(table('wolf wolf seer witch villager villager', { win: 'edge' }), { knife: 5 }); day(t, { 1: 6, 2: 6 }); assert.equal(win(t), 'wolf'); assert.equal(t.g.over.why, 'folk');
+  t = night(table('wolf wolf seer guard villager villager'), { knife: 5 }); day(t, { 1: 6, 2: 6 }); assert.equal(win(t), 'wolf'); assert.equal(t.g.over.why, 'parity');
+  t = night(table('wolf wolf seer guard villager villager', { parity: false }), { knife: 5 }); day(t, { 1: 6, 2: 6 }); assert.equal(win(t), null);
+});
+test('平票再投一次，还平就没有人出局；没人投票也没人出局', () => {
+  const t = night(table('wolf wolf seer witch villager villager')); day(t, { 1: 3, 3: 1 }); assert(t.said.includes('tie')); assert(t.said.includes('tie2') || t.said.includes('novote')); eq(out(t), []);
+  const u = night(table('wolf wolf seer witch villager villager')); day(u); assert(u.said.includes('novote')); eq(out(u), []);
+});
+test('第一夜不袭击的规则、出局翻牌的规则', () => {
+  const t = night(table('wolf wolf hunter hunter hunter hunter', { n1kill: false, open: true })); assert.equal(asked(t, 'meet').length, 2); eq(out(t), []); day(t, { 3: 1, 4: 1, 5: 1 }); assert.equal(t.g.p[1].shown, 'wolf');
+});
+test('房主跳过时，没操作的人按没有行动处理', () => {
+  const t = table('wolf wolf seer witch villager villager'); skip(t.g, 0); assert.notEqual(t.g.stage, 'over'); night(t); eq(out(t), []);
+});

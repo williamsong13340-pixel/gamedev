@@ -305,8 +305,16 @@ const ITEM = {
   // ----- 发牌 -----
   card: {
     ask: () => ({ title: '看清自己的身份', hint: '按住牌查看，别让旁边的人看到。', hold: 'card', btns: [{ id: 'ok', text: '我记住了', tone: 'go' }] }),
-    act: (g, s) => (ROLES[g.p[s].role].once && !g.p[s].chosen ? { k: g.p[s].role } : null),
+    act: (g, s, it) => (ROLES[g.p[s].role].once && !g.p[s].chosen ? { k: g.p[s].role } : !it.last && g.deck.some(r => ROLES[r].once) ? { k: 'decoy' } : null),
     late: (g, s) => (ROLES[g.p[s].role].once && !g.p[s].chosen ? { k: g.p[s].role } : null),
+  },
+  // 有人开局要选人时，其他人也点一下，免得被看出来谁多操作了一步
+  decoy: {
+    ask: g => {
+      const n = onBoard(g, 'cupid') ? 2 : 1;
+      return { title: n === 2 ? '随便点两个人' : '随便点一个人', hint: '这一步不影响游戏，只是让别人看不出谁有特殊身份。', from: all(g), btns: [{ id: 'ok', text: '点好了', n, tone: 'go' }] };
+    },
+    act: () => null,
   },
   thief: {
     ask: g => ({
@@ -546,7 +554,7 @@ function takeCard(g, s, i) {
   g.extra = g.extra.filter((_, j) => j !== i);
   setRole(g, s, role);
   note(g, 'steal', { a: s, role, left: g.extra[0] });
-  return { k: 'card' };
+  return { k: 'card', last: true };
 }
 function link(g, s, pair) {
   g.lovers = [...pair].sort((a, b) => a - b);
