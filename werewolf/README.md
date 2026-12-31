@@ -32,7 +32,7 @@
 ### 用电脑
 
 1. 装 [Node.js](https://nodejs.org/en/download)（只装一次，一直点下一步）。
-2. 下载这个文件夹，Windows 双击 `启动-Windows.bat`，Mac 双击 `启动-Mac.command`。
+2. 把 `狼人杀-电脑版.zip` 解压到一个文件夹。Windows 双击 `启动-Windows.bat`，Mac 双击 `启动-Mac.command`。
 3. 如果弹出防火墙提示，点“允许”。
 4. 浏览器会自动打开，点“开房间”，手机扫二维码。
    电脑只想当法官的话，点“我不坐座位，只当法官”。
@@ -75,7 +75,7 @@ web/hub.html  安卓 App 里看不见的那个网页，房间在里面跑
 server.mjs    电脑和网上用的服务器，不需要装任何依赖
 android/      安卓外壳，见 android/README.md
 test/         npm test，几秒钟跑完
-tools/        生成素材用的脚本：图标、花纹、配音、布纹、字体
+tools/        生成素材用的脚本：图标、花纹、配音、布纹、字体；pack.py 打包电脑版
 ```
 
 加一个身份：在 `web/core/roles.js` 写资料，在 `web/core/engine.js` 的 `ITEM` 里写它夜里的问题，

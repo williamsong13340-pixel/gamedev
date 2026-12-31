@@ -79,3 +79,14 @@ python3 tools/imagegen.py --check
 - 全部工作在分支 `ccr-12c7c891-s3zgy9` 上（它也是仓库默认分支）。如果新会话的分支上没有这些文件，先 `git fetch origin ccr-12c7c891-s3zgy9` 再合并。
 - 尚未验证：Sunburst 是否支持透明背景（`background: transparent`）、`1536x1024` 尺寸、多张输入图（`image[]`）。
 - 待机呼吸、眨眼这类细微动作不要逐帧画，用一张图加代码轻微缩放和摆动来做（见 art-bible 第 6 节）。
+
+## 另一个小项目：狼人杀法官（`werewolf/`）
+
+和冰原列车**无关**，是用户另外要的：6 人面对面狼人杀，手机当法官。用户用安卓手机，自己也参加，人在海外。
+
+- 说明书：`werewolf/README.md`（给用户看的玩法和联网要求）；安卓外壳：`werewolf/android/README.md`。
+- 三种玩法共用 `werewolf/web/` 一份代码：安卓 App（热点）、电脑（`node werewolf/server.mjs`）、网上（根目录 `render.yaml`）。另有一部手机轮流用的模式。
+- 改完必须跑 `cd werewolf && npm test`；改了 `web/` 要重新运行 `bash werewolf/android/build.sh` 再发安装包，并把 `AndroidManifest.xml` 的 `versionCode` 加 1。
+- 一部手机版也放在用户自己的 Claude 网页里（标题“狼人杀法官”）。内容是 `werewolf/web/` 去掉 `hub.html` 和 `core/hub.js`；更新时只换改过的文件。
+- 安装包的签名钥匙不进仓库。换了容器就会生成新钥匙，用户要先卸载旧版才能装新版，发新包时要说明。
+- 开发分支：`claude/intelligent-hopper-xk0ydf`。上面冰原列车的美术和花钱规则不影响这里：这里的画面全是代码画的，不用 API。
