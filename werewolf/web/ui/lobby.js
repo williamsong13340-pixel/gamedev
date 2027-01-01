@@ -75,7 +75,7 @@ export function Join({ code: first, onIn, onBack }) {
     setBusy(true);
     try {
       const d = await post('/api/join', { r: code, name: v, seat, me, watch });
-      if (d.busy) setSeats(d.seats); else if (d.same) setSame(true); else onIn({ r: d.r, t: d.t });
+      if (d.busy) setSeats(d.seats); else if (d.same) setSame(true); else onIn(d);
     } catch (e) { toast(e.message); }
     setBusy(false);
   };

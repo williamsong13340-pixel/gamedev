@@ -103,6 +103,7 @@ svg .ln { fill: none; stroke: var(--ink); stroke-linecap: round; }
 .tool path { fill: none; stroke: var(--ink); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .tool:active { background: var(--well); }
 .alert { margin: 4px 14px 6px; padding: 10px 14px; border-radius: 11px; background: var(--gold); color: #1c1404; font-weight: 600; font-size: 15px; }
+.alert i { letter-spacing: 7px; } .alert span { white-space: nowrap; } .alert span button:first-child { margin-left: 0; } /* 空格遇到换行会自己消失，按钮就和文字对齐 */
 .alert button { margin-left: 10px; min-height: 32px; text-decoration: underline; text-underline-offset: 4px; font-weight: 700; }
 
 /* ---------- 牌桌 ---------- */

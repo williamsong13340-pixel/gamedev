@@ -117,7 +117,7 @@ const deckIds = deck => ROLE_IDS.filter(x => deck.includes(x));
 
 // ---------- 多手机：一个房间 ----------
 function RoomScreen({ id, leave, rejoin }) {
-  const [s, setS] = useState(null);
+  const [s, setS] = useState(id.claim ? { claim: true } : null);
   const [lost, setLost] = useState(false);
   const [sheet, setSheet] = useState('');
   const [off, setOff] = useState(null); // 开始的时候有人掉线
@@ -157,7 +157,7 @@ function RoomScreen({ id, leave, rejoin }) {
     ${!lost && !host && !room.hostOn && html`<p class="alert">${room.hostName}（法官）掉线了。<button onClick=${() => { quiet = false; sound.load(); sound.unlock(); run('takeover'); }}>我来当法官</button></p>`}
     ${mute && html`<${Mute} />`}
     ${!lost && host && playing && gone && html`<p class="alert">${gone}掉线了，请他重新扫码。<button onClick=${() => setSheet('qr')}>二维码</button></p>`}
-    ${room.claims.map(c => { const own = room.members.find(m => m.seat === c.seat) || {}; return html`<p class="alert" key=${c.id}>${c.name}想接回 ${c.seat} 号${own.name && own.name !== c.name ? `（${own.name}）` : ''}的座位。${own.on ? `${c.seat} 号的手机还连着，先问清楚是不是同一个人。` : ''}<button onClick=${() => run('claim', { id: c.id, ok: true })}>同意</button><button onClick=${() => run('claim', { id: c.id, ok: false })}>不同意</button></p>`; })}
+    ${room.claims.map(c => { const own = room.members.find(m => m.seat === c.seat) || {}; return html`<p class="alert" key=${c.id}>${c.name}想接回 ${c.seat} 号${own.name && own.name !== c.name ? `（${own.name}）` : ''}的座位。${own.on ? `${c.seat} 号的手机还连着，先问清楚是不是同一个人。` : ''}<i> </i><span><button onClick=${() => run('claim', { id: c.id, ok: true })}>同意</button><button onClick=${() => run('claim', { id: c.id, ok: false })}>不同意</button></span></p>`; })}
     ${!g ? html`<${Lobby} s=${s} run=${run} start=${start} />`
       : g.over && g.stage === 'over' ? html`<${Over} g=${g}>${host ? html`<button class="btn" onClick=${start}>再来一局</button><button class="btn line" onClick=${() => run('lobby')}>换身份或座位</button>` : html`<p class="hint">等 ${room.hostName}开下一局。</p>`}</${Over}>`
         : html`<${Table} g=${g} now=${now} act=${act} day=${(k, to) => conn.current.do('day', { k, s: to })}>
@@ -237,7 +237,7 @@ function App({ back }) {
     try { sessionStorage.removeItem('ww.again'); } catch (e) { /* 见 index.html */ }
   }, []);
   const home = () => { store.del('room'); if (location.search.includes('r=')) history.replaceState(null, '', location.pathname + (native ? '?app=1' : '')); setPage({ k: 'home' }); };
-  const enter = id => { store.set('room', id); setPage({ k: 'room', id }); };
+  const enter = id => { store.set('room', { r: id.r, t: id.t }); setPage({ k: 'room', id }); };
   const rejoin = () => { const { r } = page.id; store.del('room'); setPage({ k: 'join', code: r }); }; // 被请出去，或者要接回座位：直接到加入页
   // 返回键：先关面板，再回首页；玩的时候不退出
   const at = useRef(null);
