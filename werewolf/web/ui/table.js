@@ -188,13 +188,18 @@ export function Table({ g, now, act, day, solo, using, bar, children }) {
   useEffect(() => { setPick(marked()); setBusy(false); }, [key]);
   useEffect(() => { setPower(!!using); setPick(marked()); }, [using]);
   useEffect(() => { if (!g.power) setPower(false); }, [!!g.power]);
+  // 我确定了谁，就标着谁；选了“今晚不袭击”，就谁也不标
+  const mine = ask && ask.k === 'knife' ? ask.mine : null;
+  useEffect(() => { if (mine !== null) setPick(mine ? [mine] : []); }, [mine]);
   // 同伴已经确定了一个人，我还没点过：先替我标上，点一下“袭击”就和他一样。大家同时看手机时不标：没碰手机却亮了一个，旁边的人会奇怪
   const auto = useRef(0);
-  const join = ask && ask.k === 'knife' && ask.mine === null && !isPlain(g) ? ask.join : 0;
+  const join = ask && ask.k === 'knife' && mine === null && !isPlain(g) ? ask.join : 0;
   useEffect(() => { if (join) setPick(p => (!p.length || p[0] === auto.current ? [join] : p)); auto.current = join; }, [key, join]);
+  // 同伴一改主意，按钮上的号码会跟着变：刚变的一瞬间不算，免得点下去的不是看到的那个
+  const calm = useFresh(!ask || ask.k !== 'knife' ? '' : mine !== null ? `改${ask.join}` : pick[0] && pick[0] === auto.current ? `标${pick[0]}` : '', 300);
 
   const send = async (btn, p) => {
-    if (!ready()) return;
+    if (!ready() || !calm()) return;
     setBusy(true);
     try { await act(btn, p, ask); } catch (e) { toast(e.message); }
     setTimeout(() => setBusy(false), 350);
