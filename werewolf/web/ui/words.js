@@ -71,7 +71,7 @@ export function tell(e) {
     case 'hunt': return `猎魔人狩猎了 ${no(s)}`;
     case 'hex': return `乌鸦诅咒了 ${no(s)}`;
     case 'hush': return `禁言长老禁言了 ${no(s)}`;
-    case 'peace': return '没有人出局';
+    case 'peace': return '昨晚没有人出局';
     case 'dead': return s.map((x, i) => `${no(x)}${WHY[e.why[i]]}`).join('，');
     case 'growl': return '熊咆哮了';
     case 'nogrowl': return '熊没有咆哮';

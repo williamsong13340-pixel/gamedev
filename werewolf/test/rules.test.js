@@ -409,6 +409,7 @@ test('出局的人看手机：后面还要说遗言的，不写“请保持安�
 // ---------- 狼人队：互相认识、选得不一样、隐狼和石像鬼自己的回合 ----------
 const fact = (g, s, k) => view(g, s).me.facts.find(f => f.k === k);
 const step = (t, id, r = 1) => go(t, {}, g => g.round === r && g.cur && g.cur.t === 'ask' && g.cur.id === id);
+const dark = roles => { const t = table(roles, { solo: true }); go(t, {}, g => g.cur && g.cur.id === 'ready'); skip(t.g, t.now); return t; }; // 一部手机：看完身份，放好手机，天黑
 // 某一夜法官按顺序说了什么（只留叫人的那几句）
 const calls = (t, plan) => { night(t, plan); return t.said.filter(k => /^(stay|open|first|look|close)_|^meet$/.test(k)); };
 
@@ -493,10 +494,17 @@ test('独来独往的狼说法要准：从头到尾只有他一只狼、第一�
   for (const roles of ['wolf hidden gargoyle seer witch hunter villager villager villager', 'hidden seer witch hunter villager villager', 'gargoyle seer witch hunter villager villager']) { const { g } = table(roles); for (const s of g.order) for (const f of view(g, s).me.facts) assert(!/undefined|^$/.test(factText(f)), f.k); }
 });
 
+test('夜里操作完了、法官还没叫下一个：手机上说“你操作完了”，暂停再继续也一样；别人看不出来', () => {
+  const t = step(table('wolf hidden bear witch hunter villager'), 'wolves'), { g } = t; assert(!view(g, 1).set); answer(g, 1, { id: g.no, k: 'knife', btn: 'ok', pick: [3] }, t.now); eq(g.order.map(s => !!view(g, s).set), [true, false, false, false, false, false]); assert(!view(g, 0).set);
+  pause(g, t.now + 500); resume(g, t.now + 60500); t.now += 60500; for (let i = 0; i < 20 && !(g.cur.t === 'ask' && g.cur.id === 'wolves'); i++) { t.now = g.cur.until; tick(g, t.now); } assert(view(g, 1).set && !view(g, 1).ask); assert.equal(g.night.knife, 3);
+  const s = step(dark('wolf wolf seer witch villager villager'), 'wolves'); for (const x of [1, 2]) { assert(!view(s.g, 0).set); answer(s.g, x, { id: s.g.no, btn: 'ok', pick: [5] }, s.now); } assert(view(s.g, 0).set);
+  const f = step(table('wolf wolf seer witch villager villager', { pace: 'fast' }), 'wave'); answer(f.g, 5, { id: f.g.no, btn: 'ok', pick: [1] }, f.now); assert(!view(f.g, 5).set); // 大家同时看手机时不用这句
+});
+
 test('两只狼同时改主意：先到的定下来，慢的那一下不会变成狼美人的魅惑', () => {
   const t = step(table('wolf beauty seer witch guard villager'), 'wolves'), { g } = t; const tap = (s, k, pick) => answer(g, s, { id: g.no, k, btn: 'ok', pick: [pick] }, t.now);
   tap(1, 'knife', 5); tap(2, 'knife', 6); tap(1, 'knife', 6); assert.equal(g.night.knife, 6); assert.equal(view(g, 2).ask.k, 'charm');
-  assert.throws(() => tap(2, 'knife', 5), /已经过去/); assert.equal(view(g, 2).ask.k, 'charm'); tap(2, 'charm', 3); assert.equal(g.night.charm, 3);
+  assert.throws(() => tap(2, 'knife', 5), /刚刚换了/); assert.equal(view(g, 2).ask.k, 'charm'); tap(2, 'charm', 3); assert.equal(g.night.charm, 3);
 });
 
 test('石像鬼查人查得慢，也有至少 15 秒选人袭击；一直不查也会问他；法官跳过就不问了', () => {
@@ -506,6 +514,8 @@ test('石像鬼查人查得慢，也有至少 15 秒选人袭击；一直不查�
   t = start(); ans(t, 'ok', [2]); t.now = t.g.cur.until; tick(t.g, t.now); assert.equal(k(t), 'knife'); assert.equal(t.g.step.until, t.now + 15000); // 一直在看结果
   t = start(); t.now = t.g.cur.until; tick(t.g, t.now); assert.equal(k(t), 'knife'); t.now = t.g.cur.until; tick(t.g, t.now); assert.equal(k(t), undefined); assert.equal(t.g.night.knife, 0); // 一直没碰手机
   t = start(); skip(t.g, t.now); assert.notEqual((t.g.cur || {}).id, 'gargoyle');
+  // 点“查看 2 号”的时候时间刚好到了：这一下不能变成袭击 2 号
+  t = start(); const { ask } = view(t.g, 1); t.now = t.g.cur.until; tick(t.g, t.now); assert.throws(() => answer(t.g, 1, { id: ask.id, k: ask.k, btn: 'ok', pick: [2] }, t.now), /刚刚换了/); assert.equal(k(t), 'knife'); assert.equal(t.g.night.knife, 0);
 });
 
 test('大家同时看手机：不用动手的狼人也写明随便点一下，按钮和别人一样', () => {
@@ -541,7 +551,6 @@ test('盗贼还没选完牌：隐狼和石像鬼的牌上不说“由你来袭�
 });
 
 test('一部手机：桌上的手机写着所有睁眼的狼人，点一次就算大家同意', () => {
-  const dark = roles => { const t = table(roles, { solo: true }); go(t, {}, g => g.cur && g.cur.id === 'ready'); skip(t.g, t.now); return t; }; // 看完身份，放好手机，天黑
   const t = step(dark('wolf wolf seer witch villager villager'), 'wolves'); const { ask } = view(t.g, 1);
   eq(ask.team, { text: '睁眼的狼人', list: [1, 2] }); eq(ask.marks, { 1: '狼人', 2: '狼人' }); assert.match(ask.hint, /点一次就算大家都同意/);
   const m = step(dark('wolf nightmare seer witch guard villager'), 'nightmare'); eq(view(m.g, 2).ask.team, { text: '你的狼同伴', list: [1] }); // 这时候只有梦魇睁着眼

@@ -81,7 +81,7 @@ test('看不到不该看的：偷偷交换两个陌生人的身份，我看到�
 
 test('大家同时看手机，狼人再多，小字也只有一行', () => {
   let most = 0;
-  for (const roles of ['wolf wolf wolf hidden wildchild seer witch guard villager villager', 'seed wolf wolf wolfking seer witch hunter guard villager villager', 'seed wolf wolf hidden seer witch guard villager villager villager']) for (let i = 0; i < N * 6; i++) {
+  for (const roles of ['wolf wolf wolf hidden wildchild seer witch guard villager villager', 'seed wolf wolf wolfking seer witch hunter guard villager villager', 'seed wolf wolf hidden seer witch guard villager villager villager', 'nightmare wolf wolf wolf wildchild seer witch villager villager villager', 'nightmare wolf wolf seed wildchild seer witch villager villager villager']) for (let i = 0; i < N * 6; i++) {
     const r = rng(i + 6e6); play({ n: 10, roles: roles.split(' '), rules: { ...someRules(r, i), pace: 'fast' }, r, hooks: { step(g) { sane(g); if (g.stage === 'night') most = Math.max(most, g.order.filter(s => g.p[s].alive && g.p[s].pack).length); } } });
   }
   assert(most >= 5, `最多只有 ${most} 只狼一起行动`);

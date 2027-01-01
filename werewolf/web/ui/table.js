@@ -134,7 +134,7 @@ function idle(g, me) {
   const dead = me && !me.alive;
   if (g.paused) return '游戏暂停中。';
   if (g.stage === 'deal' || g.stage === 'link') return me ? '等其他人看完身份。' : '请每个人看自己的手机。';
-  if (g.stage === 'night') return dead ? '你已经出局，请保持安静。' : g.rules.pace === 'fast' ? '等其他人操作完。' : '请闭眼，等法官叫你。';
+  if (g.stage === 'night') return dead ? '你已经出局，请保持安静。' : g.rules.pace === 'fast' ? '等其他人操作完。' : g.set ? '你操作完了，请闭眼。' : '请闭眼，等法官叫你。';
   if (!st) return '';
   if (st.id === 'check') return `等 ${no(st.seat)}看手机。`;
   if (st.id === 'words') return `听 ${no(st.seat)}的遗言。`;

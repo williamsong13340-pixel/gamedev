@@ -322,7 +322,8 @@ export function answer(g, seat, a, now) {
   const list = b.items[seat];
   if (!list || !list.length) fail('现在不用你操作');
   const it = list[0];
-  if (a.k && a.k !== it.k) fail('这一步已经过去了'); // 两只狼同时改主意：慢的那一下不能算到下一个问题上
+  // 点下去的时候问题刚好换了（两只狼同时改主意、时间刚好到了）：慢的那一下不能算到新的问题上
+  if (a.k && a.k !== it.k) fail('问题刚刚换了，请再看一眼');
   const def = ITEM[it.k];
   const ask = question(g, seat, it);
   const pick = Array.isArray(a.pick) ? a.pick.map(Number) : [];
@@ -374,7 +375,7 @@ function withTeam(g, s, it, ask) {
   if (team.length < 2) return ask;
   const all = g.rules.solo && g.cur.id === 'wolves';
   const list = all ? team : team.filter(x => x !== s);
-  if (isFast(g)) return it.k === 'nightmare' ? { ...ask, hint: `同伴是 ${nos(list)}。不能连续两晚选同一人。` } : ask;
+  if (isFast(g)) return it.k === 'nightmare' ? { ...ask, hint: `同伴是 ${nos(list)}。${list.length > 3 ? '不能连选同一人。' : '不能连续两晚选同一人。'}` } : ask;
   return { ...ask, marks: marked(list, all ? '狼人' : '狼同伴'), team: { text: all ? '睁眼的狼人' : '你的狼同伴', list } };
 }
 // 凑数的问题：按钮的数量和真的一样（女巫那一步是三个）
@@ -649,7 +650,8 @@ function knifeHint(g, s, live, mine, clash) {
   // 选得一样的同伴写在一起：3、5 号选了 6 号，8 号还没选
   const does = m => (live[m].set ? (live[m].s ? `选了 ${live[m].s} 号` : '今晚不想袭击') : live[m].s ? `想选 ${live[m].s} 号` : '还没选');
   const said = list => [...new Set(list.map(does))].map(x => `${nos(list.filter(m => does(m) === x))}${x}`).join('，');
-  const wait = `等 ${nos(mates.filter(m => !live[m].set))}选。${mine ? '想换人，就点别的号码。' : '想袭击，就点一个号码。'}`;
+  const left = mates.filter(m => !live[m].set);
+  const wait = `等 ${left.length > 3 ? `${left.length} 个同伴` : nos(left)}选。${mine ? '想换人，就点别的号码。' : '想袭击，就点一个号码。'}`;
   if (isFast(g)) return clash ? late : mine === null ? `同伴是 ${nos(mates)}，要选同一个人。` : wait;
   if (clash) return `${said(mates.filter(m => live[m].set && live[m].s !== mine))}，你${mine ? `选了 ${mine} 号` : '不想袭击'}。\n${late}`;
   if (mine === null) return `${said(mates)}。${mates.every(m => live[m].set && !live[m].s) ? '同意的话，也点“今晚不袭击”。' : '要选同一个人。'}`;
@@ -1267,6 +1269,11 @@ export function view(g, seat) {
     if (['link', 'recheck'].includes(b.id) || (b.id === 'deal' && g.deck.some(r => ROLES[r].once))) v.done = v.done.map(() => 0);
   }
   if (g.over) { v.log = g.log; v.extra = g.extra; }
+  // 夜里操作完了、这一步还没过去：手机上说一声，免得他以为没选上（暂停以后，法官会把这一步重新叫一遍）
+  if (b && b.t === 'ask' && g.stage === 'night' && !isFast(g) && !g.over) {
+    const lists = me ? [b.items[seat]].filter(Boolean) : g.rules.solo ? Object.values(b.items) : [];
+    if (lists.length && lists.every(x => !x.length)) v.set = true;
+  }
   if (me) {
     v.me = { s: seat, role: me.role, first: me.first, camp: me.camp, alive: me.alive, facts: facts(g, seat) };
     const list = b && b.t === 'ask' && !g.over ? b.items[seat] : null;
