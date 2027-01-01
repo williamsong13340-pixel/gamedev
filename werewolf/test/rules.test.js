@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { table, night, day, go, out, win } from './kit.js';
-import { answer, dayAct, dayPower, skip, tick, view } from '../web/core/engine.js';
+import { rng, seed4 } from './bots.js';
+import { answer, dayAct, dayPower, skip, tick, view, pause, resume, waiting } from '../web/core/engine.js';
 
 const eq = assert.deepEqual;
 const asked = (t, k) => t.asked.filter(a => a.k === k);
@@ -293,10 +294,47 @@ test('同时看手机：女巫出局、药用光、被恐惧以后，她那一�
 });
 test('第一夜被恐惧的预言家：法官停的时间和平时一样长，听不出来', () => {
   const gap = fear => { const t = table('wolf nightmare seer witch guard villager villager'); go(t, { nightmare: fear }, g => g.cur && g.cur.t === 'ask' && g.cur.id === 'seer'); const t0 = t.now; go(t, {}, g => g.say.lines[0] === 'close_seer'); return t.now - t0; };
-  assert(gap(6) < 7000); assert(gap(3) > 9000); // 里面有 4 秒多是法官在说话
+  assert(gap(6) > 9000); assert(gap(3) > 9000); // 里面有 4 秒多是法官在说话
 });
 test('丘比特这类板子发牌时只说几个人看完了，不说是谁；乌鸦诅咒了谁，投票前才看得到', () => {
   let t = table('wolf wolf cupid seer witch villager'); answer(t.g, 6, { id: t.g.no, btn: 'ok', pick: [] }, 0); answer(t.g, 6, { id: t.g.no, btn: 'ok', pick: [1, 2] }, 0); eq(view(t.g, 1).done, [0]);
   t = table('wolf wolf guard seer witch villager'); answer(t.g, 6, { id: t.g.no, btn: 'ok', pick: [] }, 0); eq(view(t.g, 1).done, [6]);
   t = night(table('wolf wolf crow seer witch villager villager'), { crow: 1 }); assert.equal(t.g.stage, 'free'); assert.equal(view(t.g, 5).today.hex, 0); go(t, { free: 'go' }, g => g.cur && g.cur.id === 'vote'); assert.equal(view(t.g, 5).today.hex, 1);
+});
+test('同时看手机，第二夜：女巫点得再快，也和她已经出局时等得一样久；感染、情侣那两步不说是谁还没看完', () => {
+  const last = dead => { const list = []; for (let i = 0; i < 60; i++) {
+    const t = table('wolf wolf seer witch villager villager villager', { pace: 'fast', parity: false }); t.g.rng = [i, 3, 5, 7]; night(t, { knife: dead ? 4 : 5 }); day(t);
+    go(t, {}, g => g.stage === 'night' && g.cur && g.cur.id === 'wave' && g.say.lines[0] === 'wave'); const t0 = t.now; go(t, {}, g => g.stage === 'dawn'); list.push(t.now - t0); } return [Math.min(...list), Math.max(...list)]; };
+  const [a, b] = last(false), [c, d] = last(true); assert(a > 6000 && c > 6000 && Math.abs(a - c) < 900, `${a}-${b} ${c}-${d}`);
+  const u = table('seed seer guard hunter villager villager'); go(u, { knife: 5, infect: 'yes' }, g => g.cur && g.cur.id === 'recheck'); answer(u.g, 2, { id: u.g.no, btn: 'ok', pick: [] }, u.now); eq(view(u.g, 6).done, [0]);
+});
+
+const waveOpen = () => { const t = table('wolf beauty seer witch hunter villager', { pace: 'fast' }); go(t, {}, g => g.cur && g.cur.t === 'ask' && view(g, 1).ask?.k === 'knife');
+  for (const s of [3, 4, 5, 6]) while (view(t.g, s).ask.k !== 'spare') answer(t.g, s, { id: t.g.no, btn: view(t.g, s).ask.btns.find(b => !b.n).id, pick: [] }, t.now); return t; };
+test('同时看手机：等狼美人魅惑的时候，别人随便点不会把时间一直往后推', () => {
+  const t = waveOpen(), { g } = t, end = g.cur.until; for (const s of [1, 2]) answer(g, s, { id: g.no, btn: 'ok', pick: [6] }, end - 2000);
+  const { until } = g.cur; assert.equal(until, end + 13000); for (let k = 1; k < 12; k++) answer(g, 3, { id: g.no, btn: 'skip', pick: [] }, end - 2000 + k * 1000); assert.equal(g.cur.until, until);
+});
+test('同时看手机：时间到了狼人还没统一，多出来的 15 秒里每部手机的按钮还是一样多', () => {
+  const t = waveOpen(), { g } = t; answer(g, 2, { id: g.no, btn: 'ok', pick: [6] }, t.now); answer(g, 1, { id: g.no, btn: 'sel', pick: [6] }, t.now); assert.equal(tick(g, g.cur.until), true);
+  assert.equal(view(g, 2).ask.k, 'charm'); eq([1, 2, 3, 4, 5, 6].map(s => view(g, s).ask?.btns.length), [2, 2, 2, 2, 2, 2]);
+  const { until } = g.cur; assert.equal(tick(g, until), true); assert.notEqual(g.cur && g.cur.id === 'wave' && view(g, 2).ask?.k, 'charm'); // 第二次到点就真的结束
+});
+test('摄梦人没来得及选：昨晚梦游的人被魔术师换了号码，也不会被系统害死', () => {
+  for (let i = 0; i < 80; i++) for (const swap of [null, [6, 7]]) { const t = table('wolf wolf dreamer magician seer villager villager'); t.g.rng = seed4(rng(i)); night(t, { dreamer: 6, knife: 'skip', ...(swap && { magician: swap }) }); day(t);
+    go(t, {}, g => g.cur && g.cur.t === 'ask' && g.cur.id === 'dreamer'); skip(t.g, t.now); night(t, { knife: 'skip' }); eq(out(t), []); }
+});
+test('有盗贼的板子：丘比特、野孩子、混血儿还在看空牌就被跳过，也会随机选好人', () => {
+  for (const [role, has] of [['cupid', g => g.lovers], ['wildchild', g => g.idol], ['halfblood', g => g.host]]) { const t = table(`wolf thief ${role} seer hunter villager`, {}, 'guard villager'); answer(t.g, 3, { id: t.g.no, btn: 'ok', pick: [] }, 5000); skip(t.g, 6000); assert(has(t.g), role); }
+});
+test('夜里停过再继续：先请大家闭眼，过几秒才重新叫人，不会马上露出画面；连着停几次也只说一遍', () => {
+  const t = table('wolf wolf seer witch villager villager', { solo: true }); const { g } = t; go(t, {}, x => x.cur && x.cur.id === 'ready'); skip(g, t.now); go(t, { knife: 6 }, x => waiting(x).includes(4)); const first = view(g, 4).ask; assert.equal(first.k, 'witch');
+  for (let i = 0; i < 4; i++) { pause(g, t.now + 900); t.now += 60000; resume(g, t.now); eq(waiting(g), []); eq(g.say.lines, ['night']); assert.throws(() => answer(g, 4, { id: first.id, btn: 'save', pick: [] }, t.now)); }
+  let n = 0; const id = g.say.id; go(t, {}, x => { n = x.say.id - id; return waiting(x).includes(4); }); assert.equal(n, 1); eq(g.say.lines, ['open_witch']); eq(view(g, 4).ask.title, first.title);
+  night(t, { witch: 'save' }); eq(out(t), []);
+  const u = table('wolf wolf seer witch villager villager', { pace: 'fast' }); go(u, {}, x => x.stage === 'night' && waiting(x).length > 3); const k = view(u.g, 1).ask.id; pause(u.g, u.now); resume(u.g, u.now + 5000); assert.equal(view(u.g, 1).ask.id, k); // 一起看手机的时候没人闭眼，接着来
+});
+test('丘比特：没被选中的人也会看到一句话；没有别的狼同伴的说法不会骗人', () => {
+  const t = table('wolf wolf cupid seer witch villager'); go(t, { cupid: [1, 2] }, g => g.cur && g.cur.id === 'link'); const has = s => view(t.g, s).me.facts.map(f => f.k);
+  for (const s of [4, 5, 6]) assert(has(s).includes('unlinked')); for (const s of [1, 2]) assert(has(s).includes('lover') && !has(s).includes('unlinked')); assert(has(3).includes('pair')); go(t, {}, g => g.stage === 'night'); assert(!has(6).includes('unlinked'));
 });

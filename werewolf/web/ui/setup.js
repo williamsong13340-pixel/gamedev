@@ -47,7 +47,7 @@ export function Rules({ rules: r, set, solo }) {
     ${!solo && pick('voteSec', '投票多久', [[20, '20 秒'], [40, '40 秒'], [60, '1 分钟'], [0, '不限时']])}
     ${pick('witchSelf', '女巫能救自己吗', [['first', '只有第一夜'], ['never', '不能'], ['always', '一直可以']])}
     ${pick('win', '狼人怎么算赢', [['city', '好人全部出局'], ['edge', '神职或平民有一边全部出局']])}
-    ${flip('parity', '没有悬念时提前结束', '狼人和好人一样多，而且好人没有能翻盘的技能，直接算狼人赢。')}
+    ${flip('parity', '没有悬念时提前结束', '狼人不比好人少，而且好人没有能翻盘的技能，直接算狼人赢。')}
     ${flip('open', '出局时翻开身份')}
     ${flip('n1kill', '第一夜狼人可以袭击')}
     ${!solo && flip('ghost', '出局的人可以看所有身份', '从下一夜开始。')}
@@ -57,6 +57,7 @@ export function Rules({ rules: r, set, solo }) {
 export function Setup({ cfg, change, solo, onClose }) {
   const [tab, setTab] = useState('board');
   const [own, setOwn] = useState(false);
+  useLayoutEffect(() => { const e = document.querySelector('.sheet-body'); if (e) e.scrollTop = 0; }, [own, tab]); // 换了一页，从头看起
   const { n } = cfg;
   const item = (id, name, text, list) => html`<button class=${cls('board', cfg.board === id && 'on')} aria-pressed=${cfg.board === id} onClick=${() => { if (id === 'custom') setOwn(true); else change({ board: id, n }); }}>
     <b>${name}</b><span>${text}</span>${list && html`<${Deck} list=${list} />`}</button>`;

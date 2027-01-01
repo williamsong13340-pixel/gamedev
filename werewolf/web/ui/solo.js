@@ -78,8 +78,9 @@ export function Solo({ g, touch, onAgain, onSetup }) {
   const list = waiting(g);
   const id = cur && cur.t === 'ask' ? cur.id : '';
   const quiet = g.paused || g.over;
-  const ready = useFresh(`${g.no}.${g.stage}`);
+  const ready = useFresh(`${g.no}.${g.stage}.${!!g.paused}`);
   useEffect(() => { setUsing(null); setAsk(false); }, [g.no, g.stage]);
+  useEffect(() => { if (g.paused) setOpen(''); }, [!!g.paused]); // 停过以后，先确认是谁拿着手机
 
   if (g.over && !cur) return html`<${Over} g=${view(g, 0)}><button class="btn" onClick=${onAgain}>再来一局</button><button class="btn line" onClick=${onSetup}>换身份</button></${Over}>`;
 

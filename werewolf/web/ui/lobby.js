@@ -1,8 +1,9 @@
 // 进房间之前和等人的时候：首页、加入、等候室
-import { html, cls, useState, useEffect, useMemo, useRef, store, native, toast, Sheet, Confirm } from './lib.js';
+import { html, cls, useState, useEffect, useMemo, useRef, store, native, toast, Sheet } from './lib.js';
 import { Hero, Edge, SeatArt, Roundel, Cut } from './art.js';
 import { BoardCard, Setup } from './setup.js';
 import { post, net } from './net.js';
+import { configure } from '../core/config.js';
 import qrcode from '../vendor/qrcode.js';
 
 // ---------- 二维码 ----------
@@ -66,14 +67,14 @@ export function Join({ code: first, onIn, onBack }) {
   const [seats, setSeats] = useState(null);
   const [same, setSame] = useState(false); // 房间里已经有人叫这个名字
   const [busy, setBusy] = useState(false);
-  const go = async (seat, me) => {
+  const go = async (seat, me, watch) => {
     if (!/^\d{4}$/.test(code)) { toast('房间号是 4 位数字'); return; }
     const v = name.trim();
     if (!v) { toast('先写个名字'); return; }
     store.set('name', v);
     setBusy(true);
     try {
-      const d = await post('/api/join', { r: code, name: v, seat, me });
+      const d = await post('/api/join', { r: code, name: v, seat, me, watch });
       if (d.busy) setSeats(d.seats); else if (d.same) setSame(true); else onIn({ r: d.r, t: d.t });
     } catch (e) { toast(e.message); }
     setBusy(false);
@@ -81,8 +82,8 @@ export function Join({ code: first, onIn, onBack }) {
   return html`<main class="home join">
     <${Edge} />
     <div class="small-hero"><${Roundel}><${Cut} id="wolf-howl" /></${Roundel}></div>
-    ${seats ? html`<div class="title"><h1>这局已经开始</h1><p>你是哪一位？法官同意以后就能接着玩。</p></div>
-      <div class="acts col">${[...seats].sort((a, b) => (b.name === name.trim()) - (a.name === name.trim()) || a.on - b.on).map(x => html`<button class=${cls('btn', x.name !== name.trim() && 'line')} disabled=${busy} onClick=${() => go(x.s)}>${x.s} 号 ${x.name}${x.on ? '' : '（掉线了）'}</button>`)}</div>`
+    ${seats ? html`<div class="title"><h1>这局已经开始</h1><p>你是哪一位？法官同意以后就能接着玩。名单里没有你，就点最下面的“旁观”。</p></div>
+      <div class="acts col">${[...seats].sort((a, b) => (b.name === name.trim()) - (a.name === name.trim()) || a.on - b.on).map(x => html`<button class=${cls('btn', x.name !== name.trim() && 'line')} disabled=${busy} onClick=${() => go(x.s)}>${x.s} 号 ${x.name}${x.on ? '' : '（掉线了）'}</button>`)}<button class="btn text" disabled=${busy} onClick=${() => go(0, false, true)}>名单里没有我，先旁观</button></div>`
     : same ? html`<div class="title"><h1>已经有一位${name.trim()}</h1><p>是你换了手机，或者换了浏览器吗？</p></div>
       <div class="acts col"><button class="btn" disabled=${busy} onClick=${() => go(0, true)}>是我，接着用原来的座位</button><button class="btn line" onClick=${() => { setSame(false); setName(''); }}>不是我，换个名字</button></div>`
     : html`<div class="title"><h1>加入房间</h1></div><div class="form">
@@ -128,7 +129,8 @@ export function Lobby({ s, run, start }) {
   const tap = (seat, m) => {
     if (!m) run('sit', { seat });
     else if (m.id === me.id) setSheet('name');
-    else if (host) setOut(m);
+    else if (host || me.seat) setOut(m);
+    else toast('这个座位有人了');
   };
   const Chair = seat => {
     const m = at(seat);
@@ -137,6 +139,7 @@ export function Lobby({ s, run, start }) {
       <span class="tags">${m && (!m.on ? html`<i class="mute">掉线</i>` : m.host ? html`<i>法官</i>` : null)}</span></button>`;
   };
   const seats = Array.from({ length: room.n }, (_, i) => i + 1);
+  const free = seats.find(x => !at(x));
   return html`<main class="table lobby">
     <div class=${cls('ring', room.n > 6 && 'many')}>
       <div class="side">${seats.slice(0, half).map(Chair)}</div>
@@ -148,19 +151,22 @@ export function Lobby({ s, run, start }) {
       <div class="side">${seats.slice(half).reverse().map(Chair)}</div>
     </div>
     <div class="panel">
-      <p class="hint">按大家坐的顺序选座位，点空位就能换。${idle.length ? `没有座位：${idle.map(m => m.name).join('、')}` : ''}</p>
+      <p class="hint">按大家坐的顺序选座位，点别人可以和他换。${idle.length ? `没有座位：${idle.map(m => m.name).join('、')}` : ''}</p>
       ${host && html`<p class="addr"><b>${addr.url.replace('http://', '') || '没有地址'}</b><span>房间号 ${room.code}</span>
         ${addr.more && html`<button onClick=${addr.next}>换一个地址</button>`}<button onClick=${() => setSheet('help')}>连不上？</button></p>`}
       ${native && host && html`<div class="row"><button class="btn line small" onClick=${() => native.openHotspotSettings()}>打开热点</button><button class="btn line small" onClick=${() => native.openWifiSettings()}>选 WiFi</button></div>`}
       <${BoardCard} cfg=${room} onOpen=${host ? () => setSheet('setup') : null} />
       ${host ? html`<button class="btn wide" disabled=${!!missing} onClick=${start}>${missing ? `还差 ${missing} 个人` : '发牌，开始'}</button>
-        <button class="btn text" onClick=${() => run('sit', { seat: me.seat ? 0 : seats.find(x => !at(x)) || 0 })}>${me.seat ? '我不坐座位，只当法官' : '我也要坐一个座位'}</button>`
-        : html`<p class="idle">${me.seat ? `你坐 ${me.seat} 号。等 ${room.hostName}发牌。` : '你现在是旁观。点一个空位坐下。'}</p>`}
+        <button class="btn text" onClick=${() => (me.seat || free ? run('sit', { seat: me.seat ? 0 : free }) : toast('座位满了。先把人数加一个，或者请一位离开'))}>${me.seat ? '我不坐座位，只当法官' : '我也要坐一个座位'}</button>`
+        : html`<p class="idle">${me.seat ? `你坐 ${me.seat} 号。等 ${room.hostName}发牌。` : missing ? '你现在是旁观。点一个空位坐下。' : `没有空位了，你先旁观。想一起玩，请 ${room.hostName}把人数加一个。`}</p>`}
     </div>
     ${sheet === 'qr' && html`<${Sheet} title=${`房间 ${room.code}`} onClose=${() => setSheet('')}><div class="qr-big"><${QR} text=${link} /></div><p class="lead">${link}</p><p class="hint">先连上同一个热点或 WiFi，再用手机相机扫。</p></${Sheet}>`}
     ${sheet === 'help' && html`<${Help} onClose=${() => setSheet('')} />`}
-    ${sheet === 'setup' && html`<${Setup} cfg=${room} change=${p => { run('setup', p); store.set('cfg', { ...store.get('cfg', {}), ...p, rules: { ...(store.get('cfg', {}).rules || {}), ...p.rules } }); }} onClose=${() => setSheet('')} />`}
+    ${sheet === 'setup' && html`<${Setup} cfg=${room} change=${p => { run('setup', p); try { store.set('cfg', configure(room, p)); } catch (e) { /* 房间会说哪里不对 */ } }} onClose=${() => setSheet('')} />`}
     ${sheet === 'name' && html`<${NameSheet} title="改名字" ok="好" onOk=${name => { run('name', { name }); setSheet(''); }} onClose=${() => setSheet('')} />`}
-    ${out && html`<${Confirm} title=${`请 ${out.name}离开？`} text="他可以重新扫码进来。" yes="请他离开" bad onYes=${() => run('kick', { id: out.id })} onClose=${() => setOut(null)} />`}
+    ${out && html`<${Sheet} title=${`${out.seat} 号 ${out.name}`} onClose=${() => setOut(null)}><div class="acts col">
+      ${!!me.seat && html`<button class="btn" onClick=${() => { setOut(null); run('sit', { seat: out.seat, swap: out.id }); }}>和他换座位</button>`}
+      ${host && html`<button class="btn line" onClick=${() => { setOut(null); run('kick', { id: out.id }); }}>请他离开</button>`}</div>
+      ${host && html`<p class="hint">离开以后，可以重新扫码进来。</p>`}</${Sheet}>`}
   </main>`;
 }

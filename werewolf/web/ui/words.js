@@ -6,12 +6,13 @@ const list = a => a.map(no).join('、');
 
 export function factText(f) {
   switch (f.k) {
-    case 'mates': return f.list.length ? `狼同伴：${f.list.map(x => `${no(x.s)}${x.role === 'wolf' ? '' : `（${roleName(x.role)}）`}`).join('、')}` : '你没有别的狼同伴。';
+    case 'mates': return f.list.length ? `狼同伴：${f.list.map(x => `${no(x.s)}${x.role === 'wolf' ? '' : `（${roleName(x.role)}）`}`).join('、')}` : '现在没有和你一起行动的狼同伴。';
     case 'secret': return f.list.length ? `狼人是 ${list(f.list.map(x => x.s))}。他们不知道你。` : '其他狼人都出局了。';
     case 'solo': return '夜里轮到狼人时，由你来袭击。';
     case 'infected': return '你被感染了，现在是狼人。';
     case 'wild': return '你的榜样出局了，你现在是狼人。';
     case 'lover': return `你和 ${no(f.s)}是情侣，一个人出局，另一个人也会出局。`;
+    case 'unlinked': return '你没有被丘比特选中。';
     case 'pair': return `情侣是 ${no(f.s[0])}和 ${no(f.s[1])}。`;
     case 'idol': return `你的榜样是 ${no(f.s)}。`;
     case 'host': return `${no(f.s)}的阵营赢，你就赢。`;
@@ -36,7 +37,7 @@ export const WIN = {
 };
 export const WHYWIN = {
   good: '狼人全部出局。', city: '好人全部出局。', god: '神职全部出局。', folk: '平民全部出局。',
-  parity: '狼人和剩下的好人一样多，好人已经没有办法翻盘。', lovers: '其他人全部出局。', jester: '小丑被投票出局。', bomber: '炸弹带走了所有人。', none: '没有人活到最后。',
+  parity: '剩下的好人不比狼人多，已经没有办法翻盘。', lovers: '其他人全部出局。', jester: '小丑被投票出局。', bomber: '炸弹带走了所有人。', none: '没有人活到最后。',
 };
 
 // 一条记录变成一句话；不用说的返回空

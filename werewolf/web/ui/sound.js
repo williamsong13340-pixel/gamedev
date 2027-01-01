@@ -39,6 +39,13 @@ export function unlock() {
   }
   if (ctx.state !== 'running') ctx.resume().catch(() => {}); else changed();
 }
+// 同一个浏览器开了两个法官页面（电脑上重新启动过）：只让刚点过的那个出声，另一个会显示“打开声音”
+let bell = null;
+try {
+  bell = new BroadcastChannel('ww');
+  bell.onmessage = () => { if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {}); };
+} catch (e) { /* 有的浏览器没有，或者不让用，不影响别的 */ }
+export const claim = () => { if (bell) bell.postMessage(1); };
 export const audible = () => (ctx ? ctx.state === 'running' : !(window.AudioContext || window.webkitAudioContext));
 
 function clip(key) {

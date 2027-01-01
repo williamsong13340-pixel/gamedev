@@ -230,11 +230,11 @@ const asksAfter = l => !!l[0] && AFTER_KNIFE.includes(l[0].k);
 
 // 时间到了还没回答：先让整组狼人有个结果，再逐个按“没有行动”处理。返回 true 表示又多给了一点时间
 function expire(g, b, open, now) {
-  const knives = open.some(s => b.items[s][0].k === 'knife');
-  if (knives) settleKnife(g, b, true);
-  const more = knives && !b.skipped ? open.filter(s => asksAfter(b.items[s])) : []; // 魅惑和感染还没来得及问
+  if (open.some(s => b.items[s][0].k === 'knife')) {
+    settleKnife(g, b, true);
+    if (!b.skipped && Object.values(b.items).some(asksAfter)) { extend(g, b, now); return true; }
+  }
   for (const s of open) {
-    if (more.includes(s)) continue;
     let left = 20;
     while (b.items[s].length && left--) {
       const it = b.items[s].shift();
@@ -243,8 +243,7 @@ function expire(g, b, open, now) {
     }
     b.items[s] = [];
   }
-  if (more.length) extend(g, b, now);
-  return more.length > 0;
+  return false;
 }
 
 export function tick(g, now) {
@@ -282,6 +281,14 @@ export function resume(g, now) {
   const cut = g.paused - g.say.at; // 暂停的时候这句话说了多久
   let d = now - g.paused;
   g.paused = 0;
+  // 夜里停过，大家多半睁过眼：先请所有人闭眼，过几秒再把这一步重新叫一遍
+  if (b && g.stage === 'night' && !isFast(g)) {
+    if (b.t !== 'say' || b.lines[0] !== 'night') g.q.unshift(b);
+    g.q.unshift(say(['night'], 3000, 'night'));
+    g.cur = null;
+    run(g, now);
+    return;
+  }
   // 话没说完就被打断，或者正在夜里等人操作：法官从头再说一遍，时间也往后延
   const voice = sayMs(g.say.lines);
   if (b && (b.t === 'say' || (b.say && (cut < voice || g.stage === 'night')))) {
@@ -319,7 +326,7 @@ export function answer(g, seat, a, now) {
     list.shift();
     if (more) list.unshift(...[].concat(more).map(x => (it.w ? { ...x, w: 1 } : x)));
   }
-  if (more !== it ? more : Object.values(b.items).some(asksAfter)) extend(g, b, now);
+  if (more !== it ? more : it.k === 'knife' && Object.values(b.items).some(asksAfter)) extend(g, b, now);
   run(g, now);
 }
 
@@ -331,6 +338,8 @@ const pick1 = (title, from, ok, hint, skipText) => ({
 const isFast = g => g.rules.pace === 'fast' && g.stage === 'night';
 // 被叫到的身份没人操作时，法官装作在等他：大多几秒，偶尔更久，这样等得久也说明不了什么
 const linger = (g, least) => least + int(g, 6000) + (int(g, 3) ? 0 : int(g, 9000));
+// 第一夜，大家都知道每个身份都在场、都能行动，就不用装。有盗贼（身份可能在底牌里）或者梦魇（可能被恐惧）的板子除外
+const known = g => g.round === 1 && !onBoard(g, 'thief') && !onBoard(g, 'nightmare');
 // 给一个人看的问题。大家同时看手机的时候，按钮补到一样多，都有一行小字
 function question(g, s, it) {
   const ask = ITEM[it.k].ask(g, s, it);
@@ -341,7 +350,7 @@ function question(g, s, it) {
 // 凑数的问题：按钮的数量和真的一样（女巫那一步是三个）
 const filler = (g, s, it, title, hint) => ({
   title, hint, from: others(g, s),
-  btns: [...(it.w ? [{ id: 'none', text: '都不像', tone: 'go' }] : []), { id: 'ok', text: '选他', n: 1, tone: 'go' }, { id: 'skip', text: '不知道', tone: 'mute' }],
+  btns: [...(it.w ? [{ id: 'none', text: '都不像', tone: 'go' }] : []), { id: 'ok', text: '选他', n: it.two && others(g, s).length > 1 ? 2 : 1, tone: 'go' }, { id: 'skip', text: '不知道', tone: 'mute' }],
 });
 const chose = (g, key, s, extra) => { g.night[key] = s; note(g, key, { a: extra, s }); };
 
@@ -373,6 +382,7 @@ const ITEM = {
   blank: {
     ask: () => twoCards(['', ''], []),
     act: (g, s, it) => opening(g, s, it.at + 1),
+    late: (g, s, it) => opening(g, s, it.at + 1),
   },
   cupid: {
     ask: g => ({ title: '选两个人成为情侣', hint: '可以选自己。一人出局，另一人也会出局。', from: all(g), btns: [{ id: 'ok', text: '射出爱神之箭', n: 2, tone: 'go' }] }),
@@ -408,7 +418,7 @@ const ITEM = {
   },
   // 大家同时看手机的时候，没有技能的人也有一道题；操作完的人接着看到同样的画面，直到所有人都好了
   dummy: {
-    ask: (g, s, it) => filler(g, s, it, it.w ? '你觉得谁最像好人？' : '你觉得谁最像狼人？', '不影响游戏，只是让人看不出谁有技能。'),
+    ask: (g, s, it) => filler(g, s, it, it.w ? '你觉得谁最像好人？' : it.two ? '你觉得哪两个人最像狼人？' : '你觉得谁最像狼人？', '不影响游戏，只是让人看不出谁有技能。'),
     act: () => null,
   },
   spare: {
@@ -434,7 +444,7 @@ const ITEM = {
     }),
     act: (g, s, it, btn, pick) => { chose(g, 'dream', pick[0], s); },
     late: (g, s) => { // 没来得及选就随机，但避开昨晚那个人，免得系统替他害死人
-      const list = others(g, s).filter(x => x !== g.mem.dreamRaw);
+      const list = others(g, s).filter(x => swapped(g, x) !== g.mem.dream);
       if (list.length) chose(g, 'dream', pickOne(g, list), s);
     },
   },
@@ -575,7 +585,7 @@ const ITEM = {
     act: () => null,
   },
   vote: {
-    ask: (g, s, it) => ({ ...pick1('投票：选你认为是狼人的人', it.from.filter(x => x !== s), '投他', '', '弃票'), marks: g.today.hex ? { [g.today.hex]: '多一票' } : null }),
+    ask: (g, s, it) => ({ ...pick1('投票：选你认为是狼人的人', it.from.filter(x => x !== s), '投他', '', '弃票') }),
     act: (g, s, it, btn, pick) => { g.votes[s] = pick[0] || 0; },
     late: (g, s) => { g.votes[s] = 0; },
   },
@@ -852,7 +862,7 @@ const FN = {
     const who = stepSeats(g, id);
     const items = each(who, s => stepItem(g, id, s));
     // 大家都知道这个身份在场，也能行动。被恐惧的不算：停得太短，梦魇就听出他是谁了
-    const sure = who.length && !who.some(s => items[s][0].k === 'idle') && (id === 'wolves' || (g.round === 1 && !onBoard(g, 'thief')));
+    const sure = who.length && !who.some(s => items[s][0].k === 'idle') && (id === 'wolves' || known(g));
     const open = id === 'wolves' && g.round === 1 && !g.rules.n1kill ? 'meet' : `open_${id}`;
     const sec = g.rules.nightSec && g.rules.nightSec + (id === 'wolves' ? 15 : 0);
     front(g,
@@ -864,12 +874,13 @@ const FN = {
   wave(g, { ids, first }) {
     const items = {};
     const w = ids.includes('witch') ? 1 : 0;
-    for (const id of ids) for (const s of stepSeats(g, id)) (items[s] = items[s] || []).push({ ...stepItem(g, id, s), w });
-    for (const s of alive(g)) items[s] = [...(items[s] || [{ k: 'dummy', w }]), { k: 'spare', w }];
+    const two = ids.includes('magician') ? 1 : 0; // 魔术师要选两个人，别人也选两个
+    for (const id of ids) for (const s of stepSeats(g, id)) (items[s] = items[s] || []).push({ ...stepItem(g, id, s), w, two });
+    for (const s of alive(g)) items[s] = [...(items[s] || [{ k: 'dummy', w, two }]), { k: 'spare', w, two }];
     // 只叫一个身份的那几步：他不在了，或者没东西可用，也装作在等他，免得天亮得太快被听出来
     const alone = ids.every(id => ['magician', 'nightmare', 'witch'].includes(id));
     const busy = Object.values(items).some(l => !['dummy', 'idle'].includes(l[0].k));
-    front(g, { t: 'ask', id: 'wave', stage: 'night', say: [first ? 'nightfast' : 'wave'], sec: g.rules.nightSec && g.rules.nightSec + 15, fake: alone && !busy ? linger(g, 3000) : 0, items });
+    front(g, { t: 'ask', id: 'wave', stage: 'night', say: [first ? 'nightfast' : 'wave'], sec: g.rules.nightSec && g.rules.nightSec + 15, fake: alone && !(busy && known(g)) ? linger(g, 3000) : 0, items });
   },
 
   dawn(g) {
@@ -1046,7 +1057,7 @@ export function dayPower(g, s) {
   const p = g.p[s];
   if (!p || !p.alive || g.over || !TALKING.includes(g.stage)) return null;
   const r = ROLES[p.role];
-  if (isWolf(p) && (r.boom || p.role === 'wildchild') && p.role !== 'whitewolf') return { k: 'boom', text: '自爆', n: 0, from: [] };
+  if (isWolf(p) && r.boom && p.role !== 'whitewolf') return { k: 'boom', text: '自爆', n: 0, from: [] };
   if (p.role === 'whitewolf') return { k: 'boom', text: '自爆，带走一个人', n: 1, from: others(g, s) };
   if (p.role === 'knight' && !g.mem.dueled && !g.mem.curse) return { k: 'duel', text: '决斗', n: 1, from: others(g, s) };
   return null;
@@ -1113,6 +1124,7 @@ function facts(g, s) {
   }
   if (g.lovers && g.lovers.includes(s) && (g.stage !== 'deal' || p.role === 'cupid')) f.push({ k: 'lover', s: g.lovers.find(x => x !== s) });
   else if (g.lovers && p.role === 'cupid') f.push({ k: 'pair', s: g.lovers });
+  else if (g.cur && g.cur.id === 'link') f.push({ k: 'unlinked' });
   if (p.role === 'wildchild' && g.idol) f.push({ k: 'idol', s: g.idol });
   if (p.role === 'halfblood' && g.host) f.push({ k: 'host', s: g.host });
   if (p.role === 'witch') f.push({ k: 'potion', antidote: g.mem.antidote, poison: g.mem.poison });
@@ -1150,7 +1162,7 @@ export function view(g, seat) {
   if (b && b.t === 'ask' && ['vote', 'deal', 'link', 'recheck'].includes(b.id)) {
     v.done = Object.keys(b.items).filter(s => !b.items[s].length).map(Number);
     // 有人开局要多想一会儿（丘比特、盗贼、野孩子……）：只说几个人看完了，不说是谁还没看完
-    if (b.id === 'deal' && g.deck.some(r => ROLES[r].once)) v.done = v.done.map(() => 0);
+    if (['link', 'recheck'].includes(b.id) || (b.id === 'deal' && g.deck.some(r => ROLES[r].once))) v.done = v.done.map(() => 0);
   }
   if (g.over) { v.log = g.log; v.extra = g.extra; }
   if (me) {

@@ -71,7 +71,7 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
         hostOn: t - (room.members.find(x => x.id === room.host) || { seen: 0 }).seen < AWAY,
         me: { id: m.id, name: m.name, seat: m.seat },
         members: room.members.map(x => ({ id: x.id, name: x.name, seat: x.seat, host: x.id === room.host, on: t - x.seen < OFF })),
-        claims: host ? room.claims.map(c => ({ id: c.id, name: c.name, seat: c.seat, on: room.members.some(x => x.seat === c.seat && t - x.seen < OFF) })) : [], // on：那个座位的手机还连着
+        claims: host ? room.claims.map(c => ({ id: c.id, name: c.name, seat: c.seat })) : [],
       },
       game: room.g ? view(room.g, m.seat) : null,
     };
@@ -115,6 +115,12 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
     if (room.g && !room.g.over) {
       // 游戏进行中：只能申请接回某个座位，由法官同意
       const seat = +body.seat || 0;
+      if (body.watch) {
+        if (room.members.some(m => m.name === name)) no('已经有人叫这个名字了，是你的话请点自己的座位');
+        const w = addMember(room, name, 0);
+        bump(room);
+        return { r: room.code, t: w.token };
+      }
       if (!seat) { bump(room); return { busy: true, seats: room.members.filter(m => m.seat).map(m => ({ s: m.seat, name: m.name, on: now() - m.seen < OFF })) }; }
       if (!room.members.some(m => m.seat === seat)) no('没有这个座位');
       room.claims = room.claims.filter(c => c.seat !== seat).slice(-8);
@@ -124,8 +130,8 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
       return { r: room.code, t: c.token, claim: true };
     }
     // 名字一样，多半是同一个人换了浏览器（比如先用微信扫，又用相机扫）：问清楚，别一个人占两个座位
-    const twin = room.members.find(m => m.name === name);
-    if (twin && twin.id === room.host) no('法官也叫这个名字，请换一个');
+    const twin = room.members.find(m => m.name === name && (m.seat || m.id !== room.host)); // 电脑只当法官，主人用自己的手机玩：可以同名
+    if (twin && twin.id === room.host && now() - twin.seen < OFF) no('法官也叫这个名字，请换一个');
     if (twin && !body.me) return { same: true, seat: twin.seat };
     if (twin) {
       twin.token = token();
@@ -165,7 +171,9 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
       lobby(room);
       const s = +b.seat;
       if (!(s >= 0 && s <= room.n && Number.isInteger(s))) no('没有这个座位');
-      if (s && room.members.some(x => x.seat === s && x !== m)) no('这个座位有人了');
+      const x = s && room.members.find(y => y.seat === s && y !== m);
+      if (x && !(m.seat && +b.swap === x.id)) no('这个座位有人了');
+      if (x) x.seat = m.seat; // 两个人换座位
       m.seat = s;
     },
     name(room, m, b) {

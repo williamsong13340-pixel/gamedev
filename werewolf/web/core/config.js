@@ -17,7 +17,9 @@ export function configure(cfg, b) {
     const preset = !own && n === 6 ? BOARDS.find(x => x.id === b.board) || BOARDS[0] : null;
     board = own ? b.board : preset ? preset.id : 'std';
     roles = b.board === 'custom' ? sortDeck((Array.isArray(b.roles) ? b.roles : []).map(String).slice(0, 14)) : b.board === 'random' ? [] : preset ? preset.roles : OTHER_COUNTS[n];
-    if (!own) { rules.open = false; rules.n1kill = true; Object.assign(rules, preset && preset.rules); }
+    const was = BOARDS.find(x => x.id === cfg.board);
+    for (const k in was && was.rules) if (rules[k] === was.rules[k]) rules[k] = RULES[k]; // 只收回上一副板子自己带的规则，法官改过的留着
+    Object.assign(rules, preset && preset.rules);
   }
   for (const k in b.rules || {}) {
     const v = b.rules[k];

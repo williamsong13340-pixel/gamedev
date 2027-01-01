@@ -176,7 +176,7 @@ svg .ln { fill: none; stroke: var(--ink); stroke-linecap: round; }
 .deal .acts { width: 100%; }
 .hold { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; cursor: pointer; user-select: none; -webkit-user-select: none; }
 .cards { display: flex; gap: 14px; justify-content: center; perspective: 1100px; }
-.card { position: relative; width: min(66vw, 250px, calc((100vh - 372px) * .714)); aspect-ratio: 250 / 350; transform-style: preserve-3d; transition: transform .42s cubic-bezier(.3, .9, .3, 1); container-type: inline-size; }
+.card { position: relative; width: min(66vw, 250px, calc((100vh - 372px) * .714)); width: clamp(150px, calc((100dvh - 320px) * .714), min(66vw, 250px)); aspect-ratio: 250 / 350; transform-style: preserve-3d; transition: transform .42s cubic-bezier(.3, .9, .3, 1); container-type: inline-size; }
 .two .card { width: min(43vw, 200px); }
 .card.open { transform: rotateY(180deg); }
 .card.flat { transform: none; } .card.flat .front { transform: none; }
@@ -187,8 +187,8 @@ svg .ln { fill: none; stroke: var(--ink); stroke-linecap: round; }
 .card-in { position: absolute; inset: 9% 12%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
 .card-in .cut { width: 84%; margin-bottom: 2cqw; }
 .card-in h3 { font-size: 15.5cqw; letter-spacing: .06em; margin-right: -.06em; }
-.card-in .camp { font-size: 5.8cqw; color: var(--soft); }
-.card-in .tip { font-size: 6.3cqw; line-height: 1.45; margin-top: 2.5cqw; text-wrap: balance; }
+.card-in .camp { font-size: max(11px, 5.8cqw); color: var(--soft); }
+.card-in .tip { font-size: max(12px, 6.3cqw); line-height: 1.45; margin-top: 2.5cqw; text-wrap: balance; }
 .under { min-height: 3.1em; }
 .facts { text-align: center; font-weight: 600; font-size: 16px; line-height: 1.5; }
 .pad { width: min(66vw, 250px); }

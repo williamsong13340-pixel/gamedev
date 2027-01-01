@@ -200,7 +200,7 @@ export const ROLES = {
       '第三方的两个情侣都出局以后，丘比特回到好人阵营。'],
   },
   wildchild: {
-    name: '野孩子', camp: 'good', kind: 'folk', max: 1, icon: 'paw-print', once: true,
+    name: '野孩子', camp: 'good', kind: 'folk', max: 1, icon: 'paw-print', once: true, boom: true,
     tip: '开局选一个榜样。榜样出局，你就变成狼人。',
     rule: ['发牌后选一名玩家当榜样，对方不知道。',
       '榜样还在场时，你是好人。榜样出局后，你变成狼人，从下一夜开始和狼人一起行动，白天也可以自爆。'],

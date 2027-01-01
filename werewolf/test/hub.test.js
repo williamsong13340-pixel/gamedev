@@ -123,7 +123,32 @@ test('电脑合上盖子再打开、程序重新启动：睡着的时间不算�
 });
 test('想接回座位的人自己走了：法官那里的提问会消失', async () => {
   const w = world(); const m = await room(w); await m.act(0, 'start'); const c = await w.post('/api/join', { r: m.r, name: '朋友2', seat: 3 });
-  await m.see(2); assert.equal((await m.see(0)).room.claims[0].on, true); // 那个座位的手机还连着，要提醒法官
-  for (let i = 0; i < 20; i++) { w.call('GET', '/api/poll', { r: m.r, t: c.t, v: 0 }); w.go(3000); } const k = (await m.see(0)).room.claims; assert.equal(k.length, 1); assert.equal(k[0].on, false);
+  await m.see(2); assert.equal((await m.see(0)).room.members.find(x => x.seat === 3).on, true); // 那个座位的手机还连着，界面会提醒法官
+  for (let i = 0; i < 20; i++) { w.call('GET', '/api/poll', { r: m.r, t: c.t, v: 0 }); w.go(3000); } const k = (await m.see(0)).room; assert.equal(k.claims.length, 1); assert.equal(k.members.find(x => x.seat === 3).on, false);
   w.go(40000); assert.equal((await m.see(0)).room.claims.length, 0);
+});
+test('坐满了也能换座位：点谁就和谁换；他刚好换走了就不算，别人不会被挪走', async () => {
+  const w = world(); const m = await room(w); const seats = async () => (await m.see(0)).room.members.map(x => x.seat); const id = async i => (await m.see(i)).room.me.id;
+  assert.equal((await m.act(1, 'sit', { seat: 3 })).s, 400); assert.equal((await m.act(1, 'sit', { seat: 3, swap: await id(2) })).s, 200); assert.deepEqual(await seats(), [1, 3, 2, 4, 5, 6]);
+  assert.equal((await m.act(1, 'sit', { seat: 2, swap: await id(4) })).s, 400); assert.equal((await m.act(1, 'sit', { seat: 2, swap: true })).s, 400); assert.deepEqual(await seats(), [1, 3, 2, 4, 5, 6]);
+  const late = await w.post('/api/join', { r: m.r, name: '第七个' }); assert.equal((await w.post('/api/do', { r: m.r, t: late.t, a: 'sit', seat: 2, swap: await id(2) })).s, 400); // 旁观的人没有座位可以换
+  await m.act(0, 'start'); assert.equal((await m.act(1, 'sit', { seat: 2, swap: await id(2) })).s, 400);
+});
+test('游戏中途来的新朋友可以旁观：看不到任何身份，下一局能坐下', async () => {
+  const w = world(); const m = await room(w); await m.act(0, 'start');
+  assert.equal((await w.post('/api/join', { r: m.r, name: '朋友2', watch: true })).s, 400); // 名单里的人点错了
+  const d = await w.post('/api/join', { r: m.r, name: '小周', watch: true }); assert.equal(d.s, 200); m.T.push(d.t);
+  const v = await m.see(6); assert.equal(v.room.me.seat, 0); assert.equal(v.game.me, undefined); assert.equal(v.game.ask, undefined); assert(!JSON.stringify(v.game.seats).includes('role')); assert.equal(v.room.claims.length, 0);
+  await m.act(0, 'lobby'); await m.act(0, 'setup', { n: 7 }); assert.equal((await m.act(6, 'sit', { seat: 7 })).s, 200); await m.act(0, 'start'); assert((await m.see(6)).game.me.role);
+});
+test('电脑只当法官：主人能用同样的名字在自己手机上加入；法官掉线了，能从别的浏览器接着当', async () => {
+  const w = world(); const m = await room(w, 1); await m.act(0, 'sit', { seat: 0 });
+  const p = await w.post('/api/join', { r: m.r, name: '阿明' }); assert.equal(p.s, 200); assert(p.t); m.T.push(p.t); let v = await m.see(1); assert.equal(v.room.me.seat, 1); assert.equal(v.room.host, false); assert.equal((await m.see(0)).room.host, true);
+  const w2 = world(); const k = await room(w2, 2); assert.equal((await w2.post('/api/join', { r: k.r, name: '阿明' })).s, 400); w2.go(13000);
+  assert.equal((await w2.post('/api/join', { r: k.r, name: '阿明' })).same, true); k.T[0] = (await w2.post('/api/join', { r: k.r, name: '阿明', me: true })).t; v = await k.see(0); assert.equal(v.room.host, true); assert.equal(v.room.me.seat, 1);
+});
+test('换板子、换人数：只收回上一副板子自带的规则，法官自己改过的留着', async () => {
+  const w = world(); const m = await room(w, 1); const set = async p => { await m.act(0, 'setup', p); return (await m.see(0)).room.rules; };
+  let r = await set({ rules: { n1kill: false } }); r = await set({ board: 'king' }); assert.equal(r.n1kill, false); r = await set({ n: 7 }); assert.equal(r.n1kill, false); r = await set({ n: 6, board: 'classic', rules: { n1kill: true } });
+  r = await set({ board: 'hunters' }); assert.equal(r.n1kill, false); r = await set({ board: 'openhunter' }); assert.equal(r.n1kill, true); assert.equal(r.open, true); r = await set({ board: 'random' }); assert.equal(r.open, false);
 });

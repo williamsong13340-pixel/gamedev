@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BOARDS, OTHER_COUNTS, randomDeck } from '../web/core/boards.js';
-import { checkDeck, view, campOf } from '../web/core/engine.js';
+import { checkDeck, view, campOf, pause, resume, waiting } from '../web/core/engine.js';
 import { ROLES } from '../web/core/roles.js';
 import { linesText } from '../web/core/lines.js';
 import { play, rng } from './bots.js';
@@ -47,6 +47,8 @@ function sameLook(g) {
   const n = {};
   for (const s of g.order) if (g.p[s].alive) { const { ask } = view(g, s); assert(ask, `${s} 号没有东西可点`); assert(wide(ask.title) <= 13 && ask.hint && wide(ask.hint) <= 21.5, `会多出一行：${ask.title} / ${ask.hint}`); (n[ask.btns.length] = n[ask.btns.length] || []).push(`${s}:${ask.k}`); }
   assert(Object.keys(n).length < 2, `按钮数量不一样 ${JSON.stringify(n)}`);
+  // 魔术师那一步要选两个号码，别人也得选两个
+  if (Object.values(b.items).some(l => l[0] && l[0].two)) for (const s of g.order) if (g.p[s].alive && g.order.filter(x => x !== s && g.p[x].alive).length > 1) assert(view(g, s).ask.btns.some(x => x.n === 2), `${s} 号只要选一个人`);
 }
 
 test('看不到不该看的：偷偷交换两个陌生人的身份，我看到的画面不能变', () => {
@@ -80,4 +82,17 @@ test('看不到不该看的：偷偷交换两个陌生人的身份，我看到�
     } });
   }
   assert(compared > 500, `只比较了 ${compared} 次`);
+});
+
+test('随时暂停再继续：夜里总是先请大家闭眼，不露出任何人的画面，游戏照样打得完', () => {
+  let nights = 0;
+  for (let i = 0; i < N * 20; i++) {
+    const r = rng(i + 7e6), q = rng(i + 8e6); const c = cases[i % cases.length];
+    play({ n: c.n, roles: c.roles, rules: { ...someRules(r, i), ...c.rules }, r, hooks: { step(g, now) {
+      sane(g); if (g.over || q() > 0.15) return;
+      pause(g, now); resume(g, now);
+      if (g.stage === 'night' && g.rules.pace === 'voice') { nights++; assert.deepEqual([waiting(g).length, g.say.lines], [0, ['night']]); }
+    } } });
+  }
+  assert(nights > 300, `只停了 ${nights} 次`);
 });
