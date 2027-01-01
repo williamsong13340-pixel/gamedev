@@ -13,6 +13,7 @@ const WAIT = 20000; // 长轮询最多等多久
 const OFF = 12000; // 多久没消息，座位上写“掉线”
 const AWAY = 32000; // 法官多久没消息，别人才能接手
 const IDLE = 4 * 3600e3; // 多久没人用就清掉房间
+const NAP = 5000; // 隔了这么久才轮到一次，说明电脑合过盖子、手机睡过，或者程序重新启动过
 
 class Refuse extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const no = (msg, status = 400) => { throw new Refuse(status, msg); };
@@ -29,6 +30,21 @@ const cleanName = s => String(s || '').replace(/[\u0000-\u001f\u007f\u200b-\u200
 export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
   const rooms = new Map();
   let waiters = []; // { room, m, v, reply, until }
+  let last = 0; // 上一次还醒着的时间
+
+  // 睡着的那段时间谁也操作不了，所以不算：免得一醒来，投票已经截止、大家都成了掉线
+  function awake() {
+    const t = now();
+    const gap = t - last;
+    const from = last;
+    last = t;
+    if (!from || gap < NAP) return;
+    for (const room of rooms.values()) {
+      for (const m of room.members) m.seen += gap;
+      for (const c of room.claims) c.seen += gap;
+      if (room.g && !room.g.paused && !room.g.over) { pause(room.g, from); resume(room.g, t); bump(room); }
+    }
+  }
 
   // 每个人在不在线，拼成一串，变了才通知大家
   const presence = room => { const t = now(); return room.members.map(m => (t - m.seen < OFF ? 'o' : '-') + (m.id === room.host && t - m.seen < AWAY ? 'h' : '')).join(''); };
@@ -102,7 +118,7 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
       if (!seat) { bump(room); return { busy: true, seats: room.members.filter(m => m.seat).map(m => ({ s: m.seat, name: m.name, on: now() - m.seen < OFF })) }; }
       if (!room.members.some(m => m.seat === seat)) no('没有这个座位');
       room.claims = room.claims.filter(c => c.seat !== seat).slice(-8);
-      const c = { id: room.next++, token: token(), name, seat };
+      const c = { id: room.next++, token: token(), name, seat, seen: now() };
       room.claims.push(c);
       bump(room);
       return { r: room.code, t: c.token, claim: true };
@@ -131,6 +147,7 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
     const room = find(q);
     const c = room.claims.find(x => x.token === q.t);
     const wait = w => { waiters.push(w); return () => { waiters = waiters.filter(x => x !== w); }; };
+    if (c) c.seen = now();
     if (c) return wait({ room, m: null, v: -1, reply: () => reply(200, { claim: true }), until: now() + 1500 });
     const m = who(room, q.t);
     const back = now() - m.seen >= OFF;
@@ -225,6 +242,7 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
 
   function handle(req, reply) {
     try {
+      awake();
       const { method, path } = req;
       const body = req.body && typeof req.body === 'object' ? req.body : {};
       if (path === '/api/poll') return poll(req.query || {}, reply);
@@ -248,6 +266,7 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
 
   let beat = 0;
   function tickAll() {
+    awake();
     const t = now();
     for (const room of rooms.values()) {
       if (room.g) {
@@ -263,6 +282,8 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
     if (t - beat > 4000) {
       beat = t;
       for (const w of waiters) if (w.m) w.m.seen = t;
+      // 想接回座位的人自己走了，就不用再问法官
+      for (const room of rooms.values()) if (room.claims.some(c => t - c.seen > AWAY)) { room.claims = room.claims.filter(c => t - c.seen <= AWAY); bump(room); }
       for (const room of rooms.values()) if (presence(room) !== room.on) { const { active } = room; bump(room); room.active = active; }
       prune(false);
     }
@@ -272,7 +293,11 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
     handle,
     tick: tickAll,
     rooms,
-    dump: () => ({ v: 1, rooms: [...rooms.values()] }),
-    load(d) { if (d && d.v === 1) for (const r of d.rooms) if (now() - r.active < IDLE) rooms.set(r.code, r); },
+    dump: () => ({ v: 1, t: last, rooms: [...rooms.values()] }),
+    load(d) {
+      if (!d || d.v !== 1) return;
+      for (const r of d.rooms) if (now() - r.active < IDLE) rooms.set(r.code, r);
+      last = d.t || 0;
+    },
   };
 }

@@ -1,5 +1,5 @@
 // 选板子、配身份、改规则。开房间和一部手机玩都用这里
-import { html, cls, useState, Sheet, Switch, Choice } from './lib.js';
+import { html, cls, useState, useRef, useLayoutEffect, Sheet, Switch, Choice } from './lib.js';
 import { Icon, Cut, roleIcon } from './art.js';
 import { Deck } from './table.js';
 import { BOARDS, OTHER_COUNTS, deckCount } from '../core/boards.js';
@@ -77,12 +77,15 @@ export function Setup({ cfg, change, solo, onClose }) {
 export function Book({ onClose, only }) {
   const [id, setId] = useState('');
   const ids = only || ROLE_IDS;
+  const at = useRef(0); // 看完一个身份，回到列表里刚才的地方
+  const box = () => document.querySelector('.sheet-body') || {};
+  useLayoutEffect(() => { box().scrollTop = id ? 0 : at.current; }, [id]);
   if (id) {
     const r = ROLES[id];
     return html`<${Sheet} title=${r.name} onClose=${() => setId('')}><article class=${cls('entry', r.camp)}><${Cut} id=${r.icon} /><p class="camp">${CAMP_NAME[r.camp]}</p><p class="lead">${r.tip}</p><ul>${r.rule.map(t => html`<li>${t}</li>`)}</ul></article></${Sheet}>`;
   }
   return html`<${Sheet} title=${only ? '这局有哪些身份' : `${ids.length} 个身份`} onClose=${onClose}>
-    ${['wolf', 'good', 'third'].map(camp => { const list = ids.filter(x => ROLES[x].camp === camp); return list.length ? html`<h3>${CAMP_NAME[camp]}</h3><ul class=${cls('book', camp)}>${list.map(x => html`<li><button onClick=${() => setId(x)}><${Cut} id=${roleIcon(x)} /><span>${ROLES[x].name}</span></button></li>`)}</ul>` : null; })}
+    ${['wolf', 'good', 'third'].map(camp => { const list = ids.filter(x => ROLES[x].camp === camp); return list.length ? html`<h3>${CAMP_NAME[camp]}</h3><ul class=${cls('book', camp)}>${list.map(x => html`<li><button onClick=${() => { at.current = box().scrollTop; setId(x); }}><${Cut} id=${roleIcon(x)} /><span>${ROLES[x].name}</span></button></li>`)}</ul>` : null; })}
     <p class="hint credit">图标来自 game-icons.net，作者 Lorc、Delapouite 等，CC BY 3.0。</p>
   </${Sheet}>`;
 }

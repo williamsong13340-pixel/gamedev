@@ -90,7 +90,8 @@ function knifers(g) {
   return pack.length ? pack : w;
 }
 const crossLovers = g => !!g.lovers && isWolf(g.p[g.lovers[0]]) !== isWolf(g.p[g.lovers[1]]);
-const thirdSet = g => (crossLovers(g) ? [...g.lovers, ...all(g).filter(s => g.p[s].role === 'cupid')] : []);
+// 一狼一好人的情侣和丘比特是第三方；两个情侣都出局以后，丘比特回到好人阵营
+const thirdSet = g => (crossLovers(g) ? [...g.lovers, ...all(g).filter(s => g.p[s].role === 'cupid' && g.lovers.some(x => g.p[x].alive))] : []);
 function note(g, k, d = {}) { g.log.push({ r: g.round, k, ...d }); }
 function neighbours(g, s) {
   const ring = g.order;
@@ -154,6 +155,7 @@ export function newGame({ names, roles, rules = {}, seed, now = 0 }) {
   note(g, 'deal', { roles: Object.fromEntries(all(g).map(s => [s, g.p[s].role])), extra: g.extra });
   g.q.push({ t: 'ask', id: 'deal', stage: 'deal', say: ['deal'], items: each(all(g), () => ({ k: 'card' })) });
   if (onBoard(g, 'cupid')) g.q.push({ t: 'call', fn: 'link' });
+  if (g.rules.solo) g.q.push({ t: 'ask', id: 'ready', stage: 'deal', hold: true, items: {} }); // 一部手机：先放回桌子中间再天黑
   g.q.push({ t: 'call', fn: 'nightfall' });
   run(g, now);
   return g;
@@ -205,7 +207,7 @@ function run(g, now) {
       const open = openSeats(b);
       const late = b.until && now >= b.until;
       if ((open.length || b.hold) && !late) return;
-      if (open.length) expire(g, b, open);
+      if (open.length && expire(g, b, open, now)) return;
       if (now < b.min && !late) return;
       g.cur = null;
       if (b.then) FN[b.then](g, b.a, b);
@@ -219,10 +221,20 @@ function run(g, now) {
   fail('流程卡住了');
 }
 
-function expire(g, b, open) {
-  // 时间到了还没回答：先让整组狼人有个结果，再逐个按“没有行动”处理
-  if (open.some(s => b.items[s][0].k === 'knife')) settleKnife(g, b, true);
+// 前一个问题答得晚，后面还有一个问题：至少再给 15 秒
+function extend(g, b, now) {
+  if (b.until && b.until < now + 15000) { b.until = now + 15000; g.step.until = b.until; }
+}
+const AFTER_KNIFE = ['infect', 'charm']; // 狼人统一目标以后才问的
+const asksAfter = l => !!l[0] && AFTER_KNIFE.includes(l[0].k);
+
+// 时间到了还没回答：先让整组狼人有个结果，再逐个按“没有行动”处理。返回 true 表示又多给了一点时间
+function expire(g, b, open, now) {
+  const knives = open.some(s => b.items[s][0].k === 'knife');
+  if (knives) settleKnife(g, b, true);
+  const more = knives && !b.skipped ? open.filter(s => asksAfter(b.items[s])) : []; // 魅惑和感染还没来得及问
   for (const s of open) {
+    if (more.includes(s)) continue;
     let left = 20;
     while (b.items[s].length && left--) {
       const it = b.items[s].shift();
@@ -231,12 +243,15 @@ function expire(g, b, open) {
     }
     b.items[s] = [];
   }
+  if (more.length) extend(g, b, now);
+  return more.length > 0;
 }
 
 export function tick(g, now) {
   if (g.paused || (g.over && !g.cur)) return false;
   const b = g.cur;
   const id = g.say.id;
+  const end = b && b.until;
   if (b) {
     if (b.t === 'say' && now < b.until) return false;
     if (b.t === 'ask') {
@@ -245,7 +260,7 @@ export function tick(g, now) {
     }
   }
   run(g, now);
-  return g.cur !== b || g.say.id !== id;
+  return g.cur !== b || g.say.id !== id || (!!b && b.until !== end);
 }
 
 // 现在走到哪了。跳过的时候带上它，慢了一拍就不会跳错
@@ -303,9 +318,8 @@ export function answer(g, seat, a, now) {
   if (more !== it) {
     list.shift();
     if (more) list.unshift(...[].concat(more).map(x => (it.w ? { ...x, w: 1 } : x)));
-    // 接着还有一个问题：至少再给 15 秒，免得前一个问题把时间用光了
-    if (more && b.until && b.until < now + 15000) { b.until = now + 15000; g.step.until = b.until; }
   }
+  if (more !== it ? more : Object.values(b.items).some(asksAfter)) extend(g, b, now);
   run(g, now);
 }
 
@@ -319,7 +333,7 @@ const isFast = g => g.rules.pace === 'fast' && g.stage === 'night';
 function question(g, s, it) {
   const ask = ITEM[it.k].ask(g, s, it);
   const lack = isFast(g) ? (it.w ? 3 : 2) - ask.btns.length : 0;
-  return lack > 0 ? { ...ask, btns: [...ask.btns, ...['记住了', '下一步'].slice(0, lack).map((text, i) => ({ id: `more${i}`, text, tone: 'mute' }))] } : ask;
+  return lack > 0 ? { ...ask, btns: [...ask.btns, ...['记住了', '下一步'].slice(0, lack).map((text, i) => ({ id: `more${i}`, text, tone: 'mute', ...(ask.btns.every(x => x.n) && { off: '这一步一定要选一个人' }) }))] } : ask;
 }
 // 凑数的问题：按钮的数量和真的一样（女巫那一步是三个）
 const filler = (g, s, it, title, hint) => ({
@@ -413,7 +427,10 @@ const ITEM = {
       marks: g.mem.dreamRaw ? { [g.mem.dreamRaw]: '昨晚梦游' } : null,
     }),
     act: (g, s, it, btn, pick) => { chose(g, 'dream', pick[0], s); },
-    late: (g, s) => { chose(g, 'dream', pickOne(g, others(g, s)), s); },
+    late: (g, s) => { // 没来得及选就随机，但避开昨晚那个人，免得系统替他害死人
+      const list = others(g, s).filter(x => x !== g.mem.dreamRaw);
+      if (list.length) chose(g, 'dream', pickOne(g, list), s);
+    },
   },
   guard: {
     ask: g => pick1('选一个人守护', alive(g).filter(x => x !== g.mem.guard), '守护他', g.mem.guard && g.p[g.mem.guard].alive ? `昨晚守了 ${g.mem.guard} 号，今晚不能再守他。` : '可以守自己。', '今晚不守'),
@@ -606,7 +623,7 @@ function takeCard(g, s, i, at) {
   g.extra = g.extra.filter((_, j) => j !== i);
   setRole(g, s, role);
   note(g, 'steal', { a: s, role, left: g.extra[0] });
-  return opening(g, s, at + 1);
+  return opening(g, s, (at || 0) + 1);
 }
 function link(g, s, pair) {
   g.lovers = [...pair].sort((a, b) => a - b);
@@ -650,7 +667,7 @@ function afterKnife(g, s) {
 // 某个身份这一步要回答的问题；没有问题可答时返回 idle
 function stepItem(g, id, s) {
   if (id === 'wolves') {
-    if (g.night.fear && isWolf(g.p[eff(g, 'fear')])) return { k: 'idle', why: 'knife' };
+    if (g.night.fear && knifers(g).includes(eff(g, 'fear'))) return { k: 'idle', why: 'knife' };
     if (g.round === 1 && !g.rules.n1kill) return { k: 'meet' };
     return { k: 'knife', sel: 0 };
   }
@@ -736,7 +753,7 @@ function bury(g, dead, night) {
     p.why = dead[s];
     p.out = { r: g.round, by: night ? 'night' : OPEN_BY[dead[s]] || dead[s] };
     if (g.rules.open) p.shown = p.role;
-    if (p.role === 'elder' && ['poison', 'shot', 'exile'].includes(dead[s])) { g.mem.curse = true; elder = true; }
+    if (p.role === 'elder' && ['poison', 'shot', 'exile'].includes(dead[s]) && !p.clawed) { g.mem.curse = true; elder = true; }
   }
   if (seats.length) note(g, 'dead', { s: seats, why: seats.map(s => dead[s]), night: !!night });
   if (g.mourn) g.mourn.push(...seats);
@@ -762,8 +779,10 @@ function verdict(g, final) {
   const blocks = live.filter(s => !isWolf(g.p[s]) && kindOf(g.p[s]) !== 'third' && !(g.p[s].role === 'halfblood' && campOf(g, s) === 'wolf'));
   if (wolves.length || g.stage === 'dawn') {
     if (!blocks.length && (wolves.length || !live.length || g.knifed)) return ['wolf', 'city'];
-    if (g.rules.win === 'edge' && wolves.length) {
+    if (g.rules.win === 'edge') {
       for (const kind of ['god', 'folk']) {
+        // 最后一只狼当晚也出局了：刀先落下，所以袭击的正好是这一边最后一个人，还是狼人赢
+        if (!wolves.length && !(g.p[g.knifed] && kindOf(g.p[g.knifed]) === kind)) continue;
         // 野孩子和混血儿可能站在狼人那边，场上只有他们是平民时，不按“平民全部出局”判
         const had = all(g).some(s => { const r = g.p[s].born || g.p[s].first; return ROLES[r].kind === kind && r !== 'wildchild' && r !== 'halfblood' && !third.includes(s); });
         const left = blocks.some(s => kindOf(g.p[s]) === kind && !third.includes(s));
@@ -821,12 +840,15 @@ const FN = {
     }
   },
 
-  // 闭眼模式：一个身份一个身份地叫。身份已经出局也照样叫，免得被听出来
+  // 闭眼模式：一个身份一个身份地叫。身份已经出局（或者在底牌里）也照样叫、照样等一会儿；
+  // 在场的人点得再快也等这么久，免得听停顿就听出谁不在了
   step(g, id) {
     const who = stepSeats(g, id);
+    const sure = id === 'wolves' || (g.round === 1 && !onBoard(g, 'thief')); // 大家都知道这个身份在场
+    const open = id === 'wolves' && g.round === 1 && !g.rules.n1kill ? 'meet' : `open_${id}`;
     const sec = g.rules.nightSec && g.rules.nightSec + (id === 'wolves' ? 15 : 0);
     front(g,
-      { t: 'ask', id, stage: 'night', say: [`open_${id}`], sec, fake: who.length ? 600 : 5000 + int(g, 6000), items: each(who, s => stepItem(g, id, s)) },
+      { t: 'ask', id, stage: 'night', say: [open], sec, fake: who.length && sure ? 600 : 5000 + int(g, 6000), items: each(who, s => stepItem(g, id, s)) },
       say([`close_${id}`], 1300, 'night'));
   },
 
@@ -846,7 +868,7 @@ const FN = {
     if (fear) { const f = eff(g, 'fear'); if (dead[f]) g.p[f].gagged = true; }
     g.mourn = g.round === 1 ? [] : null;
     const { seats, elder } = bury(g, dead, true);
-    g.knifed = Object.values(dead).includes('knife');
+    g.knifed = +Object.keys(dead).find(s => dead[s] === 'knife') || 0;
     if (turned) { setRole(g, turned, 'wolf'); g.p[turned].infected = true; note(g, 'turned', { s: turned }); }
     const fast = g.rules.pace === 'fast';
     const lines = [fast ? 'dawnfast' : 'dawn'];
@@ -881,7 +903,7 @@ const FN = {
       if (p.role === 'wildchild' && !isWolf(p) && g.idol && !g.p[g.idol].alive) { turnWolf(g, s); note(g, 'wild', { s }); }
     }
     const w = verdict(g, final);
-    g.knifed = false;
+    g.knifed = 0;
     if (w) finish(g, w[0], w[1]);
   },
   settle(g) { FN.judge(g, true); },
@@ -896,6 +918,7 @@ const FN = {
   shot(g, s, b) {
     if (!b.shot) return;
     const dead = { [b.shot]: 'shot' };
+    if (isWolf(g.p[s])) g.p[b.shot].clawed = true; // 被狼带走的，不算好人自己弄出局
     note(g, 'shoot', { a: s, s: b.shot });
     kill(g, dead, [`shoot:${s}`, `out:${b.shot}`], b.shot);
   },
@@ -907,7 +930,7 @@ const FN = {
     front(g, ...list.map(s => call('words', s)));
   },
   words(g, s) {
-    if (!g.rules.wordsSec) return;
+    if (!g.rules.wordsSec || g.today.hush === s) return; // 当天被禁言的人也没有遗言
     front(g, { t: 'ask', id: 'words', seat: s, stage: 'words', say: [`words:${s}`], sec: g.rules.wordsSec, items: { [s]: [{ k: 'words' }] } });
   },
 
@@ -1012,7 +1035,7 @@ export function dayPower(g, s) {
   const p = g.p[s];
   if (!p || !p.alive || g.over || !TALKING.includes(g.stage)) return null;
   const r = ROLES[p.role];
-  if (isWolf(p) && r.boom && p.role !== 'whitewolf') return { k: 'boom', text: '自爆', n: 0, from: [] };
+  if (isWolf(p) && (r.boom || p.role === 'wildchild') && p.role !== 'whitewolf') return { k: 'boom', text: '自爆', n: 0, from: [] };
   if (p.role === 'whitewolf') return { k: 'boom', text: '自爆，带走一个人', n: 1, from: others(g, s) };
   if (p.role === 'knight' && !g.mem.dueled && !g.mem.curse) return { k: 'duel', text: '决斗', n: 1, from: others(g, s) };
   return null;
@@ -1032,7 +1055,7 @@ export function dayAct(g, s, kind, target, now) {
     g.q = [];
     g.cur = null;
     g.mem.exiled = 0;
-    if (can.n) { dead[target] = 'shot'; lines.push(`out:${target}`); }
+    if (can.n) { dead[target] = 'shot'; g.p[target].clawed = true; lines.push(`out:${target}`); }
     kill(g, dead, lines, s);
     g.q.push(call('nightfall'));
   } else {

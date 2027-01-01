@@ -101,7 +101,7 @@ const Tool = ({ k, label, onClick }) => html`<button class="tool" aria-label=${l
 function TopBar({ title, g, boss, onMenu }) {
   const [ask, setAsk] = useState(''); // 正在问要不要跳过哪一步
   const last = useRef(0);
-  const risky = g && g.step && !['speak', 'words', 'free'].includes(g.step.id);
+  const risky = g && g.step && !['speak', 'words', 'free', 'ready'].includes(g.step.id);
   const skip = at => { if (Date.now() - last.current > 900) { last.current = Date.now(); boss('skip', { at }); } }; // 连点两下只算一下
   useEffect(() => { if (ask && g && g.at !== ask) { setAsk(''); toast('已经到下一步了，不用跳过'); } }, [g && g.at]);
   return html`<header class="bar"><h1>${title}</h1><div>
@@ -148,7 +148,7 @@ function RoomScreen({ id, leave, rejoin }) {
   return html`<div class="app">
     <${TopBar} title=${g ? phaseName(g) : `房间 ${room.code}`} g=${g} boss=${host ? run : null} onMenu=${() => setSheet('menu')} />
     ${lost && html`<p class="alert">连接断了，正在重新连。</p>`}
-    ${!lost && !host && !room.hostOn && html`<p class="alert">${room.hostName}（法官）掉线了。<button onClick=${() => run('takeover')}>我来当法官</button></p>`}
+    ${!lost && !host && !room.hostOn && html`<p class="alert">${room.hostName}（法官）掉线了。<button onClick=${() => { quiet = false; sound.load(); sound.unlock(); run('takeover'); }}>我来当法官</button></p>`}
     ${mute && html`<${Mute} />`}
     ${!lost && host && playing && away && html`<p class="alert">${away}的手机断开了，请他重新打开网页，或者重新扫码。<button onClick=${() => setSheet('qr')}>二维码</button></p>`}
     ${room.claims.map(c => html`<p class="alert" key=${c.id}>${c.name}想接回 ${c.seat} 号座位。<button onClick=${() => run('claim', { id: c.id, ok: true })}>同意</button><button onClick=${() => run('claim', { id: c.id, ok: false })}>不同意</button></p>`)}
@@ -164,8 +164,9 @@ function RoomScreen({ id, leave, rejoin }) {
         ${g && html`<button class="btn line" onClick=${() => setSheet('deck')}>这局有哪些身份</button>`}
         ${host && g && html`<button class="btn line" onClick=${() => setSheet('qr')}>二维码（给掉线的人）</button>`}
         ${host && g && !g.over && html`<button class="btn line" onClick=${() => setSheet('end')}>结束这一局</button>`}
-        ${(!g || g.over || !room.me.seat) && html`<button class="btn line" onClick=${() => { run('leave'); leave(); }}>离开房间</button>`}
+        ${(!g || g.over || !room.me.seat) && html`<button class="btn line" onClick=${() => setSheet('leave')}>离开房间</button>`}
       </div></${Sheet}>`}
+    ${sheet === 'leave' && html`<${Confirm} title="离开房间？" text=${host && room.members.length > 1 ? '离开以后，由别的人当法官。' : '想回来的话，要重新扫码。'} yes="离开" bad onYes=${() => { run('leave'); leave(); }} onClose=${() => setSheet('')} />`}
     ${off && html`<${Confirm} title=${`${off}掉线了`} text="他的手机没有连上，开始以后大家要停下来等他。最好先请他重新打开网页，或者重新扫码。" yes="照样开始" no="等一等" onYes=${() => run('start')} onClose=${() => setOff(null)} />`}
     ${sheet === 'deck' && g && html`<${Book} only=${deckIds(g.deck)} onClose=${() => setSheet('')} />`}
     ${sheet === 'qr' && html`<${Sheet} title=${`房间 ${room.code}`} onClose=${() => setSheet('')}>${addr.url ? html`<div class="qr-big"><${QR} text=${`${addr.url}/?r=${room.code}`} /></div><p class="lead">${addr.url}</p>` : html`<p class="lead">没有网络。</p>`}<p class="hint">掉线的人重新扫码，选自己的座位，你点同意就能接着玩。</p></${Sheet}>`}
@@ -185,6 +186,7 @@ function SoloScreen({ first, leave, setup }) {
   useCloth(g.over ? g.over.win === 'wolf' : isDark(g), isDark(g) && !g.over, g.stage !== 'deal');
   const mute = useJudge(v, Date.now, voice, wind, true);
   const boss = a => { soloDo[a](g); touch(); };
+  const stopped = useRef(false); // 看身份的时候先暂停，免得看到一半天就黑了
   const again = () => { ref.current = soloDeal(store.get('solo.cfg', null) || { n: g.n, board: 'custom', roles: g.deck, rules: g.rules }, g.order.map(s => g.p[s].name)); touch(); };
   const quit = () => { store.del('solo.game'); leave(); };
   return html`<div class="app">
@@ -196,10 +198,10 @@ function SoloScreen({ first, leave, setup }) {
       <${Switch} on=${wind} set=${x => { setWind(x); store.set('wind', x); }} text="夜里放风声" hint="盖住点屏幕和挪动的声音。" />
       <div class="acts col">
         <button class="btn line" onClick=${() => setSheet('deck')}>这局有哪些身份</button>
-        ${!g.over && g.stage !== 'deal' && g.stage !== 'night' && html`<button class="btn line" onClick=${() => setSheet('forgot')}>有人忘了身份</button>`}
+        ${!g.over && g.stage !== 'deal' && g.stage !== 'night' && html`<button class="btn line" onClick=${() => { stopped.current = !g.paused; if (stopped.current) boss('pause'); setSheet('forgot'); }}>有人忘了身份</button>`}
         <button class="btn line" onClick=${() => setSheet('end')}>结束这一局</button>
       </div></${Sheet}>`}
-    ${sheet === 'forgot' && html`<${Forgot} g=${g} onClose=${() => setSheet('')} />`}
+    ${sheet === 'forgot' && html`<${Forgot} g=${g} onClose=${() => { if (stopped.current) boss('resume'); setSheet(''); }} />`}
     ${sheet === 'deck' && html`<${Book} only=${deckIds(g.deck)} onClose=${() => setSheet('')} />`}
     ${sheet === 'end' && html`<${Confirm} title="结束这一局？" text="这局不算输赢。" yes="结束" bad onYes=${quit} onClose=${() => setSheet('')} />`}
   </div>`;
@@ -219,7 +221,14 @@ function App({ back }) {
   useEffect(() => {
     let t = 0;
     onToast(x => { setNote(x); clearTimeout(t); t = setTimeout(() => setNote(''), 3200); });
-    net().then(d => setMode(d && 'urls' in d ? 'server' : 'solo')).catch(() => setMode('solo'));
+    let tries = 0;
+    const probe = () => net().then(d => setMode(d && 'urls' in d ? 'server' : 'solo')).catch(e => {
+      setMode(m => m || 'solo');
+      // 网络抖了一下不算数，过一会儿再问；对方明确说没有，才是只能一部手机玩的网页
+      if ((e instanceof TypeError || e.name === 'AbortError') && !window.claude && ++tries < 8) setTimeout(probe, 1000 + tries * 500);
+    });
+    probe();
+    try { sessionStorage.removeItem('ww.again'); } catch (e) { /* 见 index.html */ }
   }, []);
   const home = () => { store.del('room'); if (location.search.includes('r=')) history.replaceState(null, '', location.pathname + (native ? '?app=1' : '')); setPage({ k: 'home' }); };
   const enter = id => { store.set('room', id); setPage({ k: 'room', id }); };
@@ -264,6 +273,7 @@ function App({ back }) {
     ${sheet === 'new' && html`<${NameSheet} title="开房间" ok="开房间" onOk=${make} onClose=${() => setSheet('')} />`}
     ${sheet === 'book' && html`<${Book} onClose=${() => setSheet('')} />`}
     ${sheet === 'help' && html`<${Help} onClose=${() => setSheet('')} />`}
+    <div class="upright"><p>请把手机竖过来</p></div>
     <p class=${cls('toast', note && 'show')} role="status">${note}</p>`;
 }
 

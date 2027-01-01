@@ -5,6 +5,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { createHub } from './web/core/hub.js';
 
@@ -54,7 +55,7 @@ function file(req, res, pathname) {
     if (req.headers['if-none-match'] === tag) { res.writeHead(304, head); return res.end(); }
     res.writeHead(200, { ...head, 'Content-Length': st.size });
     if (req.method === 'HEAD') return res.end();
-    fs.createReadStream(full).on('error', () => res.destroy()).pipe(res);
+    pipeline(fs.createReadStream(full), res, () => {}); // 手机下载到一半断开时，文件也会跟着关上
   });
 }
 

@@ -1,5 +1,5 @@
 // 测试用的机器人：随机但合法地回答所有问题，能在一秒内打完几百局。
-import { newGame, answer, tick, view, waiting, dayAct, GameError } from '../web/core/engine.js';
+import { newGame, answer, tick, skip, view, waiting, dayAct, GameError } from '../web/core/engine.js';
 
 export function rng(seed) {
   let a = seed >>> 0;
@@ -28,6 +28,7 @@ export function play({ n = 6, roles, rules, r, hooks = {}, g: given }) {
         if (pw && r() < 0.25) { dayAct(g, s, pw.k, pw.from[Math.floor(r() * pw.from.length)], now); break; }
       }
     }
+    if (g.cur && g.cur.hold && !g.cur.until) skip(g, now);
     if (!waiting(g).length && g.cur) now = Math.max(now, g.cur.t === 'say' ? g.cur.until : g.cur.hold ? g.cur.until || now : g.cur.min);
     tick(g, now);
   }

@@ -1,6 +1,6 @@
 // 一部手机轮流用：手机放在桌子中间当法官。整局都在这部手机里算，不需要网络
 import { html, useState, useEffect, useRef, useFresh, store, toast, Sheet } from './lib.js';
-import { Roundel, SeatArt } from './art.js';
+import { Roundel, Cut, SeatArt } from './art.js';
 import { Table } from './table.js';
 import { Over } from './over.js';
 import { BoardCard, Setup } from './setup.js';
@@ -81,6 +81,11 @@ export function Solo({ g, touch, onAgain, onSetup }) {
 
   if (g.over && !cur) return html`<${Over} g=${view(g, 0)}><button class="btn" onClick=${onAgain}>再来一局</button><button class="btn line" onClick=${onSetup}>换身份</button></${Over}>`;
 
+  // 都看完身份了：先把手机放回桌子中间，再天黑
+  if (!quiet && id === 'ready') return html`<main class="gate"><${Roundel}><${Cut} id="wolf-howl" /></${Roundel}><h1>把手机放到桌子中间</h1>
+    <p class="hint">大家都看完身份了。放好以后，所有人闭上眼睛，听法官说话。</p>
+    <button class="btn wide" onClick=${() => { if (!ready()) return; skip(g, now()); touch(); }}>放好了，天黑</button></main>`;
+
   // 需要传手机单独看的步骤
   if (!quiet && ['deal', 'link', 'recheck', 'check'].includes(id) && list.length) {
     const seat = list[0];
@@ -157,7 +162,7 @@ export function Forgot({ g, onClose }) {
   const [s, setS] = useState(0);
   if (!s) return html`<${Sheet} title="谁忘了身份？" onClose=${onClose}><div class="acts col">${g.order.filter(x => g.p[x].alive).map(x => html`<button class="btn line" onClick=${() => setS(x)}>${no(x)} ${g.p[x].name}</button>`)}</div></${Sheet}>`;
   const v = view(g, s);
-  return html`<div class="over-all"><${Table} g=${{ ...v, paused: false, stage: 'deal', ask: { id: 'x', k: 'card', title: `${no(s)}的身份`, hint: '按住牌查看，别让旁边的人看到。', hold: 'card', btns: [{ id: 'ok', text: '我记住了' }] } }} now=${now} solo act=${async () => onClose()} /></div>`;
+  return html`<div class="over-all"><${Table} g=${{ ...v, paused: false, stage: 'deal', ask: { id: 'x', k: 'card', title: `${no(s)}的身份`, hint: '按住牌查看，别让旁边的人看到。', hold: 'card', btns: [{ id: 'ok', text: '我记住了' }] } }} now=${now} solo act=${async () => onClose()}><button class="btn text" onClick=${() => setS(0)}>选错人了</button></${Table}></div>`;
 }
 
 export const soloDeal = deal;

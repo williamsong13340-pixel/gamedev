@@ -110,3 +110,19 @@ test('手机断开：很快显示掉线；断开的长轮询不再算在线', as
   w.go(9000); assert.equal((await m.see(0)).room.members[1].on, true);
   drop(); w.go(16000); const h = await m.see(0); assert.equal(h.room.members[1].on, false); assert.equal(h.room.hostOn, true);
 });
+
+test('电脑合上盖子再打开、程序重新启动：睡着的时间不算，投票接着投，也没有人变成掉线', async () => {
+  for (const how of ['sleep', 'restart']) {
+    const w = world(); const m = await room(w); await m.act(0, 'setup', { rules: { talk: 'free', freeSec: 120 } }); await m.act(0, 'start');
+    let v = await m.see(0); for (let i = 0; i < 400 && v.game.step?.id !== 'vote'; i++) { await m.act(0, 'skip'); w.go(200); v = await m.see(0); }
+    for (let i = 1; i < 6; i++) await m.see(i);
+    const left = v.game.step.until - w.t; assert(left > 20000); w.go(400);
+    const d = JSON.parse(JSON.stringify(w.hub.dump())); w.t += 600e3; if (how === 'restart') { w.hub = createHub({ now: () => w.t }); w.hub.load(d); }
+    w.hub.tick(); v = await m.see(0); assert.equal(v.game.step.id, 'vote', how); assert(Math.abs(v.game.step.until - w.t - left) < 1000, how); assert(v.room.members.every(x => x.on), how);
+  }
+});
+test('想接回座位的人自己走了：法官那里的提问会消失', async () => {
+  const w = world(); const m = await room(w); await m.act(0, 'start'); const c = await w.post('/api/join', { r: m.r, name: '朋友2', seat: 3 });
+  for (let i = 0; i < 20; i++) { w.call('GET', '/api/poll', { r: m.r, t: c.t, v: 0 }); w.go(3000); } assert.equal((await m.see(0)).room.claims.length, 1);
+  w.go(40000); assert.equal((await m.see(0)).room.claims.length, 0);
+});

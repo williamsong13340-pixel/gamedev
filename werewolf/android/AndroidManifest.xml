@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.xiaolang.werewolf"
-    android:versionCode="1"
+    android:versionCode="2"
     android:versionName="1.0">
 
     <!-- 33：再高的话，前台服务必须声明类型，界面也会被强制铺到状态栏底下 -->

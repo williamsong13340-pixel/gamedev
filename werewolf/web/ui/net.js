@@ -22,7 +22,7 @@ export class Room {
     Object.assign(this, { r: id.r, t: id.t, on, v: -1, live: true, stop: null, skew: [], fails: 0 });
     this.wake = () => { if (document.visibilityState === 'visible') this.kick(); };
     document.addEventListener('visibilitychange', this.wake);
-    addEventListener('online', this.wake);
+    for (const k of ['online', 'offline']) addEventListener(k, this.wake);
     this.loop();
   }
   now() { return Date.now() + (this.skew.length ? Math.max(...this.skew) : 0); }
@@ -30,7 +30,7 @@ export class Room {
   close() {
     this.live = false;
     document.removeEventListener('visibilitychange', this.wake);
-    removeEventListener('online', this.wake);
+    for (const k of ['online', 'offline']) removeEventListener(k, this.wake);
     this.kick();
   }
   async loop() {
@@ -38,7 +38,8 @@ export class Room {
       this.woke = false;
       try {
         const t0 = Date.now();
-        const d = await call(`/api/poll?r=${this.r}&t=${this.t}&v=${this.v}`, { onStart: s => { this.stop = s; } }, 24000);
+        // 断过线的话，要求马上回话，不等下一次变化，“正在重新连”才能立刻消失
+        const d = await call(`/api/poll?r=${this.r}&t=${this.t}&v=${this.fails ? -1 : this.v}`, { onStart: s => { this.stop = s; } }, 24000);
         if (!this.live) return;
         this.fails = 0;
         this.on.lost(false);

@@ -215,3 +215,69 @@ test('同时看手机的夜晚：操作完的人还能随便点，不影响别�
   tap(6, 'skip'); tap(4, 'skip'); tap(3, 'ok', [1]); assert.equal(view(t.g, 3).ask.title, '1 号是狼人'); tap(3, 'more0'); tap(6, 'skip'); assert.equal(t.g.cur.id, 'wave');
   tap(1, 'ok', [5]); tap(2, 'ok', [5]); t.now += 5000; tick(t.g, t.now); go(t, { witch: 'save' }, g => g.stage === 'free'); eq(out(t), []);
 });
+
+test('最后一只狼被毒死的那一晚，袭击的正好是最后一个平民：屠边也算狼人赢；平民是被毒死的就不算', () => {
+  const start = () => { const t = night(table('wolf wolf seer witch villager villager', { win: 'edge' }), { knife: 5 }); day(t, { 3: 1, 4: 1, 6: 1 }); return t; };
+  let t = night(start(), { knife: 6, witch: 2 }); eq(out(t), [1, 2, 5, 6]); assert.equal(win(t), 'wolf'); assert.equal(t.g.over.why, 'folk');
+  t = night(start(), { knife: 3, witch: 2 }); eq(out(t), [1, 2, 3, 5]); assert.equal(win(t), 'good');
+});
+test('长老被狼王或白狼王带走，神职不受影响；被猎人带走就失去技能', () => {
+  let t = night(table('wolf wolfking elder seer witch villager villager'), {}); day(t, { 3: 2, 4: 2, 5: 2 }, { shoot: 3 });
+  eq(out(t), [2, 3]); assert.equal(t.g.mem.curse, false); assert(!t.said.includes('elder'));
+  t = night(table('wolf whitewolf elder seer witch villager villager'), {}); dayAct(t.g, 2, 'boom', 3, t.now); eq(out(t), [2, 3]); assert.equal(t.g.mem.curse, false);
+  t = night(table('wolf wolf elder seer hunter villager villager'), {}); day(t, { 3: 5, 4: 5, 6: 5 }, { shoot: 3 }); eq(out(t), [3, 5]); assert.equal(t.g.mem.curse, true); assert(t.said.includes('elder'));
+});
+test('当天被禁言的人被投出局，也没有遗言', () => {
+  const t = night(table('wolf wolf silencer seer villager villager', { wordsSec: 30 }), { silencer: 5 }); day(t, { 1: 5, 2: 5, 3: 5 }); eq(out(t), [5]); assert(!t.said.includes('words:5'));
+  const u = night(table('wolf wolf silencer seer villager villager', { wordsSec: 30 }), { silencer: 6 }); day(u, { 1: 5, 2: 5, 3: 5 }); assert(u.said.includes('words:5'));
+});
+test('人狼恋的两个情侣都出局以后，丘比特跟好人一起赢', () => {
+  const t = night(table('wolf wolf cupid seer witch villager villager'), { cupid: [1, 4] }); day(t, { 3: 1, 5: 1, 6: 1 }); eq(out(t), [1, 4]); assert.equal(win(t), null);
+  night(t, {}); day(t, { 3: 2, 5: 2, 6: 2 }); assert.equal(win(t), 'good'); eq(t.g.over.seats, [3, 5, 6, 7]);
+});
+test('第一夜不能袭击的时候，法官叫狼人互相认识，不说“请选择”', () => {
+  const t = table('wolf wolf seer witch villager villager', { n1kill: false }); night(t); assert(t.said.includes('meet') && !t.said.includes('open_wolves'));
+  day(t); night(t); assert(t.said.includes('open_wolves') && !t.said.includes('meet'));
+});
+test('从第二夜开始，预言家点得再快，停顿也和他已经出局时一样长', () => {
+  const gaps = dead => { const list = []; for (let i = 0; i < 60; i++) {
+    const t = table('wolf wolf seer witch villager villager villager'); t.g.rng = [i, 7, 9, 11]; night(t, { knife: dead ? 3 : 5 }); day(t);
+    go(t, {}, g => g.cur && g.cur.t === 'ask' && g.cur.id === 'seer'); const t0 = t.now; go(t, {}, g => g.say.lines[0] === 'close_seer'); list.push(t.now - t0);
+  } return [Math.min(...list), Math.max(...list)]; };
+  const [a, b] = gaps(false), [c, d] = gaps(true); assert(a >= 5000 && c >= 5000 && Math.abs(a - c) < 900 && Math.abs(b - d) < 900, `${a}-${b} ${c}-${d}`);
+});
+test('一部手机：都看完身份以后，等有人把手机放好才天黑', () => {
+  const t = table('wolf wolf seer witch villager villager', { solo: true }); go(t, {}, g => g.cur && g.cur.id === 'ready'); t.now += 600000; assert.equal(tick(t.g, t.now), false); assert.equal(t.g.stage, 'deal');
+  skip(t.g, t.now); assert.equal(t.g.stage, 'night'); assert.equal(t.g.round, 1);
+});
+
+test('狼人最后几秒才选好人，魅惑和感染也至少有 15 秒；时间到了才定下目标，也照样问', () => {
+  for (const pace of ['voice', 'fast']) for (const [role, kind] of [['beauty', 'charm'], ['seed', 'infect']]) for (const how of ['late', 'clock', 'skip']) {
+    const t = table(`wolf ${role} seer witch hunter villager`, { pace }); go(t, {}, g => g.cur && g.cur.t === 'ask' && view(g, 1).ask?.k === 'knife');
+    const g = t.g, end = g.cur.until; answer(g, 1, { id: g.no, btn: 'ok', pick: [6] }, end - 3000); answer(g, 2, { id: g.no, btn: how === 'late' ? 'ok' : 'sel', pick: [6] }, end - 2000);
+    if (how === 'clock') assert.equal(tick(g, end), true); if (how === 'skip') skip(g, end - 1000);
+    assert.equal(g.night.knife, 6); if (how === 'skip') { assert.notEqual(view(g, 2).ask?.k, kind); continue; }
+    assert.equal(view(g, 2).ask.k, kind, `${pace} ${role} ${how}`); assert(g.cur.until >= end + 12000); assert.equal(g.step.until, g.cur.until);
+    const late = g.cur.until; tick(g, late); assert.notEqual(view(g, 2).ask?.k, kind); assert(!g.cur || g.cur.until !== late);
+  }
+});
+test('摄梦人没来得及选：随机的人不会是昨晚那个；同时看手机时也不能跳过', () => {
+  for (let i = 0; i < 80; i++) {
+    const t = table('wolf wolf dreamer demonhunter seer villager', { win: 'city' }); t.g.rng = [i, 5, 7, 9]; night(t, { dreamer: 6, knife: 'skip' }); day(t);
+    go(t, {}, g => g.cur && g.cur.t === 'ask' && g.cur.id === 'dreamer'); skip(t.g, t.now); night(t, { knife: 'skip' }); eq(out(t), []);
+  }
+  const t = table('wolf wolf dreamer demonhunter seer villager', { pace: 'fast' }); go(t, {}, g => view(g, 3).ask?.k === 'dreamer');
+  const { ask } = view(t.g, 3); assert.equal(ask.btns.length, 2); assert(ask.btns[1].off); assert.throws(() => answer(t.g, 3, { id: ask.id, btn: ask.btns[1].id, pick: [] }, t.now));
+});
+test('变成狼人的野孩子也能自爆；梦魇恐惧了隐狼，狼人照样能袭击', () => {
+  let t = night(table('wolf wildchild seer witch hunter villager villager'), { wildchild: 6, knife: 6 }); assert.equal(dayPower(t.g, 2).k, 'boom'); dayAct(t.g, 2, 'boom', 0, t.now); eq(out(t), [2, 6]); assert.equal(t.g.p[2].shown, 'wolf');
+  t = night(table('wolf wildchild seer witch hunter villager villager'), { wildchild: 6, knife: 7 }); assert.equal(dayPower(t.g, 2), null);
+  t = night(table('wolf nightmare hidden seer witch guard villager villager'), { nightmare: 3, knife: 7 }); eq(out(t), [7]);
+  t = night(table('wolf nightmare hidden seer witch guard villager villager'), { nightmare: 1, knife: 7 }); eq(out(t), []);
+});
+test('盗贼还没点就被跳过：拿到丘比特、野孩子、混血儿也会随机选好人', () => {
+  for (const [role, has] of [['cupid', g => g.lovers], ['wildchild', g => g.idol], ['halfblood', g => g.host]]) {
+    const t = table('wolf wolf thief seer witch villager', {}, `${role} villager`); t.g.rng = [3, 1, 4, 1]; t.g.extra = [role, 'hunter']; skip(t.g, t.now); go(t, {}, g => g.stage === 'night');
+    if (t.g.p[3].role === role) assert(has(t.g), `${role} ${JSON.stringify(t.g.p[3])} ${JSON.stringify(t.g.mem)}`);
+  }
+});
