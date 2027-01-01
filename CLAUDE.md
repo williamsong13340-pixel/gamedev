@@ -88,5 +88,7 @@ python3 tools/imagegen.py --check
 - 三种玩法共用 `werewolf/web/` 一份代码：安卓 App（热点）、电脑（`node werewolf/server.mjs`）、网上（根目录 `render.yaml`）。另有一部手机轮流用的模式。
 - 改完必须跑 `cd werewolf && npm test`；改了 `web/` 要重新运行 `bash werewolf/android/build.sh` 再发安装包，并把 `AndroidManifest.xml` 的 `versionCode` 加 1。
 - 一部手机版也放在用户自己的 Claude 网页里（标题“狼人杀法官”）。内容是 `werewolf/web/` 去掉 `hub.html` 和 `core/hub.js`；更新时只换改过的文件。
+- 已经发给用户的最新版：1.1（`versionCode` 3，2027-01-01），网页也是这一版。下次发新包用 4。
+- 界面会挡掉连点两下（0.45 秒内点到同一处的另一个按钮）。写自动点屏幕的测试脚本时，两次点击之间留 600 毫秒。
 - 安装包的签名钥匙不进仓库。换了容器就会生成新钥匙，用户要先卸载旧版才能装新版，发新包时要说明。
 - 开发分支：`claude/intelligent-hopper-xk0ydf`。上面冰原列车的美术和花钱规则不影响这里：这里的画面全是代码画的，不用 API。
