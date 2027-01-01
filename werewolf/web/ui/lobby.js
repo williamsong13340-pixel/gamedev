@@ -64,16 +64,17 @@ export function Join({ code: first, onIn, onBack }) {
   const [code, setCode] = useState(first || '');
   const [name, setName] = useState(store.get('name', ''));
   const [seats, setSeats] = useState(null);
+  const [same, setSame] = useState(false); // 房间里已经有人叫这个名字
   const [busy, setBusy] = useState(false);
-  const go = async seat => {
+  const go = async (seat, me) => {
     if (!/^\d{4}$/.test(code)) { toast('房间号是 4 位数字'); return; }
     const v = name.trim();
     if (!v) { toast('先写个名字'); return; }
     store.set('name', v);
     setBusy(true);
     try {
-      const d = await post('/api/join', { r: code, name: v, seat });
-      if (d.busy) setSeats(d.seats); else onIn({ r: d.r, t: d.t });
+      const d = await post('/api/join', { r: code, name: v, seat, me });
+      if (d.busy) setSeats(d.seats); else if (d.same) setSame(true); else onIn({ r: d.r, t: d.t });
     } catch (e) { toast(e.message); }
     setBusy(false);
   };
@@ -81,7 +82,9 @@ export function Join({ code: first, onIn, onBack }) {
     <${Edge} />
     <div class="small-hero"><${Roundel}><${Cut} id="wolf-howl" /></${Roundel}></div>
     ${seats ? html`<div class="title"><h1>这局已经开始</h1><p>你是哪一位？法官同意以后就能接着玩。</p></div>
-      <div class="acts col">${seats.map(x => html`<button class="btn line" disabled=${busy} onClick=${() => go(x.s)}>${x.s} 号 ${x.name}${x.on ? '' : '（掉线了）'}</button>`)}</div>`
+      <div class="acts col">${[...seats].sort((a, b) => (b.name === name.trim()) - (a.name === name.trim()) || a.on - b.on).map(x => html`<button class=${cls('btn', x.name !== name.trim() && 'line')} disabled=${busy} onClick=${() => go(x.s)}>${x.s} 号 ${x.name}${x.on ? '' : '（掉线了）'}</button>`)}</div>`
+    : same ? html`<div class="title"><h1>已经有一位${name.trim()}</h1><p>是你换了手机，或者换了浏览器吗？</p></div>
+      <div class="acts col"><button class="btn" disabled=${busy} onClick=${() => go(0, true)}>是我，接着用原来的座位</button><button class="btn line" onClick=${() => { setSame(false); setName(''); }}>不是我，换个名字</button></div>`
     : html`<div class="title"><h1>加入房间</h1></div><div class="form">
       ${!first && html`<label class="field"><span>房间号</span><input value=${code} inputmode="numeric" maxlength="4" autocomplete="off" placeholder="4 位数字" onInput=${e => setCode(e.target.value.replace(/\D/g, ''))} /></label>`}
       <${NameBox} value=${name} set=${setName} onEnter=${() => go()} />
@@ -111,7 +114,7 @@ export function useAddress(active) {
 }
 
 // ---------- 等候室 ----------
-export function Lobby({ s, run }) {
+export function Lobby({ s, run, start }) {
   const { room } = s;
   const { me, host } = room;
   const [sheet, setSheet] = useState('');
@@ -150,7 +153,7 @@ export function Lobby({ s, run }) {
         ${addr.more && html`<button onClick=${addr.next}>换一个地址</button>`}<button onClick=${() => setSheet('help')}>连不上？</button></p>`}
       ${native && host && html`<div class="row"><button class="btn line small" onClick=${() => native.openHotspotSettings()}>打开热点</button><button class="btn line small" onClick=${() => native.openWifiSettings()}>选 WiFi</button></div>`}
       <${BoardCard} cfg=${room} onOpen=${host ? () => setSheet('setup') : null} />
-      ${host ? html`<button class="btn wide" disabled=${!!missing} onClick=${() => run('start')}>${missing ? `还差 ${missing} 个人` : '发牌，开始'}</button>
+      ${host ? html`<button class="btn wide" disabled=${!!missing} onClick=${start}>${missing ? `还差 ${missing} 个人` : '发牌，开始'}</button>
         <button class="btn text" onClick=${() => run('sit', { seat: me.seat ? 0 : seats.find(x => !at(x)) || 0 })}>${me.seat ? '我不坐座位，只当法官' : '我也要坐一个座位'}</button>`
         : html`<p class="idle">${me.seat ? `你坐 ${me.seat} 号。等 ${room.hostName}发牌。` : '你现在是旁观。点一个空位坐下。'}</p>`}
     </div>

@@ -139,7 +139,7 @@ export function newGame({ names, roles, rules = {}, seed, now = 0 }) {
       elderHit: false, curse: false, reflected: false, infected: false, foxLost: false, dueled: false,
       looked: [], exiled: 0, checks: {},
     },
-    night: null, today: { hush: 0, hex: 0 }, votes: null, mourn: null, log: [], over: null, paused: 0,
+    night: null, today: { hush: 0, hex: 0 }, votes: null, mourn: null, log: [], over: null, paused: 0, began: now,
   };
   for (let i = 0; i < 12; i++) rnd(g);
   const cards = roles.filter(r => r !== 'thief');
@@ -191,6 +191,9 @@ function begin(g, b, now) {
   g.cur = b;
 }
 
+// 还有谁没回答。spare 是“操作完了，随便点点等别人”，不用等
+const openSeats = b => Object.keys(b.items).filter(s => b.items[s].length && b.items[s][0].k !== 'spare');
+
 function run(g, now) {
   for (let guard = 0; guard < 2000; guard++) {
     if (g.paused) return;
@@ -199,7 +202,7 @@ function run(g, now) {
       if (now < b.until) return;
       g.cur = null;
     } else if (b) {
-      const open = Object.keys(b.items).filter(s => b.items[s].length);
+      const open = openSeats(b);
       const late = b.until && now >= b.until;
       if ((open.length || b.hold) && !late) return;
       if (open.length) expire(g, b, open);
@@ -237,7 +240,7 @@ export function tick(g, now) {
   if (b) {
     if (b.t === 'say' && now < b.until) return false;
     if (b.t === 'ask') {
-      const open = b.hold || Object.values(b.items).some(x => x.length);
+      const open = b.hold || openSeats(b).length;
       if (b.until && now >= b.until) { /* 时间到 */ } else if (open || now < b.min) return false;
     }
   }
@@ -245,6 +248,8 @@ export function tick(g, now) {
   return g.cur !== b || g.say.id !== id;
 }
 
+// 现在走到哪了。跳过的时候带上它，慢了一拍就不会跳错
+export const spot = g => `${g.no}.${g.say.id}`;
 export function skip(g, now) {
   const b = g.cur;
   if (!b || g.over || g.paused) return;
@@ -258,9 +263,17 @@ export function pause(g, now) {
 }
 export function resume(g, now) {
   if (!g.paused) return;
-  const d = now - g.paused;
+  const b = g.cur;
+  const cut = g.paused - g.say.at; // 暂停的时候这句话说了多久
+  let d = now - g.paused;
   g.paused = 0;
-  if (g.cur) for (const k of ['until', 'min']) if (g.cur[k]) g.cur[k] += d;
+  // 话没说完就被打断，或者正在夜里等人操作：法官从头再说一遍，时间也往后延
+  const voice = sayMs(g.say.lines);
+  if (b && (b.t === 'say' || (b.say && (cut < voice || g.stage === 'night')))) {
+    d += Math.min(cut, voice);
+    g.say.at = now;
+  } else g.say.at += d;
+  if (b) for (const k of ['until', 'min']) if (b[k]) b[k] += d;
   if (g.step && g.step.until) g.step.until += d;
   run(g, now);
 }
@@ -274,7 +287,7 @@ export function answer(g, seat, a, now) {
   if (!list || !list.length) fail('现在不用你操作');
   const it = list[0];
   const def = ITEM[it.k];
-  const ask = def.ask(g, seat, it);
+  const ask = question(g, seat, it);
   const pick = Array.isArray(a.pick) ? a.pick.map(Number) : [];
   if (new Set(pick).size !== pick.length || pick.some(s => !(ask.from || []).includes(s))) fail('不能选这个人');
   if (a.btn === 'sel') {
@@ -284,11 +297,14 @@ export function answer(g, seat, a, now) {
   }
   const btn = ask.btns.find(x => x.id === a.btn);
   if (!btn) fail('没有这个选项');
+  if (btn.off) fail(btn.off);
   if ((btn.n || 0) !== pick.length) fail(btn.n ? `请先选 ${btn.n} 个人` : '这个选项不用选人');
   const more = def.act(g, seat, it, a.btn, pick, b);
   if (more !== it) {
     list.shift();
-    if (more) list.unshift(...[].concat(more));
+    if (more) list.unshift(...[].concat(more).map(x => (it.w ? { ...x, w: 1 } : x)));
+    // 接着还有一个问题：至少再给 15 秒，免得前一个问题把时间用光了
+    if (more && b.until && b.until < now + 15000) { b.until = now + 15000; g.step.until = b.until; }
   }
   run(g, now);
 }
@@ -298,14 +314,26 @@ const pick1 = (title, from, ok, hint, skipText) => ({
   title, hint, from,
   btns: [{ id: 'ok', text: ok, n: 1, tone: 'go' }, ...(skipText ? [{ id: 'skip', text: skipText, tone: 'mute' }] : [])],
 });
+const isFast = g => g.rules.pace === 'fast' && g.stage === 'night';
+// 给一个人看的问题。大家同时看手机的时候，按钮补到一样多
+function question(g, s, it) {
+  const ask = ITEM[it.k].ask(g, s, it);
+  const lack = isFast(g) ? (it.w ? 3 : 2) - ask.btns.length : 0;
+  return lack > 0 ? { ...ask, btns: [...ask.btns, ...['记住了', '下一步'].slice(0, lack).map((text, i) => ({ id: `more${i}`, text, tone: 'mute' }))] } : ask;
+}
+// 凑数的问题：按钮的数量和真的一样（女巫那一步是三个）
+const filler = (g, s, it, title, hint) => ({
+  title, hint, from: others(g, s),
+  btns: [...(it.w ? [{ id: 'none', text: '都不像', tone: 'go' }] : []), { id: 'ok', text: '选他', n: 1, tone: 'go' }, { id: 'skip', text: '不知道', tone: 'mute' }],
+});
 const chose = (g, key, s, extra) => { g.night[key] = s; note(g, key, { a: extra, s }); };
 
 // 每种问题：ask 给界面看的内容，act 处理回答（返回后续问题），late 时间到了怎么办
 const ITEM = {
   // ----- 发牌 -----
   card: {
-    ask: () => ({ title: '看清自己的身份', hint: '按住牌查看，别让旁边的人看到。', hold: 'card', btns: [{ id: 'ok', text: '我记住了', tone: 'go' }] }),
-    act: (g, s, it) => (ROLES[g.p[s].role].once && !g.p[s].chosen ? { k: g.p[s].role } : !it.last && g.deck.some(r => ROLES[r].once) ? { k: 'decoy' } : null),
+    ask: (g, s, it) => ({ title: it.at ? '再看一眼自己的身份' : '看清自己的身份', hint: '按住牌查看，别让旁边的人看到。', hold: 'card', btns: [{ id: 'ok', text: '我记住了', tone: 'go' }] }),
+    act: (g, s, it) => opening(g, s, it.at || 0),
     late: (g, s) => (ROLES[g.p[s].role].once && !g.p[s].chosen ? { k: g.p[s].role } : null),
   },
   // 有人开局要选人时，其他人也点一下，免得被看出来谁多操作了一步
@@ -316,13 +344,18 @@ const ITEM = {
     },
     act: () => null,
   },
+  // 盗贼选底牌的时候，其他人看到的是两张空牌，画面一模一样
   thief: {
-    ask: g => ({
-      title: '从两张底牌里选一张', hint: thiefMust(g) ? '有狼人阵营的牌，必须选它。' : '选中的牌就是你这局的身份。', hold: 'cards', cards: g.extra,
-      btns: g.extra.map((r, i) => ({ id: `c${i}`, text: `选${ROLES[r].name}`, tone: 'go' })).filter((x, i) => !thiefMust(g) || ROLES[g.extra[i]].camp === 'wolf'),
-    }),
-    act: (g, s, it, btn) => takeCard(g, s, +btn.slice(1)),
-    late: (g, s) => takeCard(g, s, thiefMust(g) ? g.extra.findIndex(r => ROLES[r].camp === 'wolf') : int(g, 2)),
+    ask: g => twoCards(g.extra, g.extra.map(r => (thiefMust(g) && ROLES[r].camp !== 'wolf' ? MUST : ''))),
+    act: (g, s, it, btn) => {
+      const i = +btn.slice(1);
+      return takeCard(g, s, i, it.at);
+    },
+    late: (g, s, it) => takeCard(g, s, thiefMust(g) ? g.extra.findIndex(r => ROLES[r].camp === 'wolf') : int(g, 2), it.at),
+  },
+  blank: {
+    ask: () => twoCards(['', ''], []),
+    act: (g, s, it) => opening(g, s, it.at + 1),
   },
   cupid: {
     ask: g => ({ title: '选两个人成为情侣', hint: '可以选自己。一人出局，另一人也会出局。', from: all(g), btns: [{ id: 'ok', text: '射出爱神之箭', n: 2, tone: 'go' }] }),
@@ -350,12 +383,17 @@ const ITEM = {
 
   // ----- 夜里 -----
   idle: {
-    ask: (g, s, it) => ({ title: IDLE[it.why], btns: OK }),
+    ask: (g, s, it) => (isFast(g) ? filler(g, s, it, IDLE[it.why], '随便点一下，别让旁边的人看出来。') : { title: IDLE[it.why], btns: OK }),
     act: (g, s, it) => (it.why === 'knife' ? afterKnife(g, s) : null),
   },
+  // 大家同时看手机的时候，没有技能的人也有一道题；操作完的人接着看到同样的画面，直到所有人都好了
   dummy: {
-    ask: (g, s) => pick1('你觉得谁最像狼人？', others(g, s), '选好了', '这一步不影响游戏，只是让别人看不出谁有技能。', '不知道'),
-    act: (g, s, it, btn, pick) => { if (pick[0]) note(g, 'guess', { a: s, s: pick[0] }); },
+    ask: (g, s, it) => filler(g, s, it, it.w ? '你觉得谁最像好人？' : '你觉得谁最像狼人？', '不影响游戏，只是让人看不出谁有技能。'),
+    act: () => null,
+  },
+  spare: {
+    ask: (g, s, it) => filler(g, s, it, '你操作完了，等其他人', '可以随便点点，让人看不出谁有技能。'),
+    act: (g, s, it) => it,
   },
   magician: {
     ask: (g, s) => ({
@@ -435,8 +473,8 @@ const ITEM = {
       return {
         title, hint: self ? '按本局规则，现在不能用解药救自己。' : g.mem.poison ? '要用毒药，先选一个人。每晚最多用一瓶。' : '毒药已经用掉了。',
         from: g.mem.poison ? others(g, s) : [], marks: v ? { [v]: '被袭击' } : null,
-        btns: [...(v && !self ? [{ id: 'save', text: `救 ${v} 号`, tone: 'go' }] : []),
-          ...(g.mem.poison ? [{ id: 'kill', text: '毒他', n: 1, tone: 'bad' }] : []),
+        btns: [...(v && !self ? [{ id: 'save', text: `救 ${v} 号`, tone: 'go' }] : isFast(g) ? [{ id: 'save', text: '不能救', off: '今晚不能用解药' }] : []),
+          ...(g.mem.poison ? [{ id: 'kill', text: '毒他', n: 1, tone: 'bad' }] : isFast(g) ? [{ id: 'kill', text: '没有毒药', off: '毒药已经用掉了' }] : []),
           { id: 'skip', text: '不用药', tone: 'mute' }],
       };
     },
@@ -471,7 +509,7 @@ const ITEM = {
     },
   },
   told: {
-    ask: (g, s, it) => ({ title: tellText(it), show: { s: it.s, res: it.res, role: it.role }, btns: OK }),
+    ask: (g, s, it) => ({ title: tellText(it), hint: isFast(g) ? '记住以后点下面的按钮。' : '', show: { s: it.s, res: it.res, role: it.role }, btns: OK }),
     act: () => null,
   },
   demonhunter: {
@@ -548,13 +586,27 @@ function graveNote(g, s) {
   const x = g.mem.exiled;
   if (x) (g.mem.checks[s] = g.mem.checks[s] || []).push({ r: g.round, s: x, res: seen(g.p[x]) });
 }
+const MUST = '两张里有狼人阵营的牌，必须选它';
 const thiefMust = g => g.extra.some(r => ROLES[r].camp === 'wolf');
-function takeCard(g, s, i) {
+const twoCards = (cards, off) => ({
+  title: '从两张牌里选一张', hint: '按住牌看清楚，再选一张。', hold: 'cards', cards,
+  btns: ['选左边这张', '选右边这张'].map((text, i) => ({ id: `c${i}`, text, tone: 'go', ...(off[i] && { off: off[i] }) })),
+});
+// 有人开局要选东西的时候，全桌每个人走的步骤一样多，旁边的人就看不出是谁在选
+function opening(g, s, at) {
+  const { role, chosen } = g.p[s];
+  const steps = [...(onBoard(g, 'thief') ? ['cards', 'again'] : []), ...(g.deck.some(r => ROLES[r].once && r !== 'thief') ? ['pick'] : [])];
+  if (steps[at] === 'cards') return { k: role === 'thief' ? 'thief' : 'blank', at };
+  if (steps[at] === 'again') return { k: 'card', at: at + 1 };
+  if (steps[at] === 'pick') return { k: ROLES[role].once && !chosen ? role : 'decoy' };
+  return null;
+}
+function takeCard(g, s, i, at) {
   const role = g.extra[i];
   g.extra = g.extra.filter((_, j) => j !== i);
   setRole(g, s, role);
   note(g, 'steal', { a: s, role, left: g.extra[0] });
-  return { k: 'card', last: true };
+  return opening(g, s, at + 1);
 }
 function link(g, s, pair) {
   g.lovers = [...pair].sort((a, b) => a - b);
@@ -572,7 +624,7 @@ function settleKnife(g, b, force) {
   else if (force) {
     const n = {};
     for (const it of its) {
-      const x = it.set ? it.pick : it.sel;
+      const x = it.set ? it.pick : it.sel || undefined; // 什么都没点的不算一票
       if (x !== undefined) n[x] = (n[x] || 0) + 1;
     }
     const top = Math.max(0, ...Object.values(n));
@@ -712,7 +764,8 @@ function verdict(g, final) {
     if (!blocks.length && (wolves.length || !live.length || g.knifed)) return ['wolf', 'city'];
     if (g.rules.win === 'edge' && wolves.length) {
       for (const kind of ['god', 'folk']) {
-        const had = all(g).some(s => ROLES[g.p[s].born || g.p[s].first].kind === kind && !third.includes(s));
+        // 野孩子和混血儿可能站在狼人那边，场上只有他们是平民时，不按“平民全部出局”判
+        const had = all(g).some(s => { const r = g.p[s].born || g.p[s].first; return ROLES[r].kind === kind && r !== 'wildchild' && r !== 'halfblood' && !third.includes(s); });
         const left = blocks.some(s => kindOf(g.p[s]) === kind && !third.includes(s));
         if (had && !left) return ['wolf', kind];
       }
@@ -727,7 +780,8 @@ function verdict(g, final) {
   return null;
 }
 function finish(g, win, why) {
-  const seats = all(g).filter(s => campOf(g, s) === win);
+  const solo = win === 'jester' || win === 'bomber';
+  const seats = all(g).filter(s => (solo && g.p[s].role === win) || campOf(g, s) === win);
   g.over = { win, why: why || win, seats };
   note(g, 'over', { win, seats });
   g.q = [say(['over', `win_${win}`], 0, 'over')];
@@ -779,8 +833,9 @@ const FN = {
   // 同时行动模式：没有技能的人也有一道题，免得看出谁在操作
   wave(g, { ids, first }) {
     const items = {};
-    for (const id of ids) for (const s of stepSeats(g, id)) (items[s] = items[s] || []).push(stepItem(g, id, s));
-    for (const s of alive(g)) if (!items[s]) items[s] = [{ k: 'dummy' }];
+    const w = ids.includes('witch') ? 1 : 0;
+    for (const id of ids) for (const s of stepSeats(g, id)) (items[s] = items[s] || []).push({ ...stepItem(g, id, s), w });
+    for (const s of alive(g)) items[s] = [...(items[s] || [{ k: 'dummy', w }]), { k: 'spare', w }];
     front(g, { t: 'ask', id: 'wave', stage: 'night', say: [first ? 'nightfast' : 'wave'], sec: g.rules.nightSec && g.rules.nightSec + 15, items });
   },
 
@@ -821,18 +876,15 @@ const FN = {
 
   // 胜负判断。final = 所有技能都用完了，可以按人数直接判
   judge(g, final) {
-    const w = verdict(g, final);
-    g.knifed = false;
-    if (w) finish(g, w[0], w[1]);
-  },
-  settle(g) {
-    FN.judge(g, true);
-    if (g.over) return;
     for (const s of alive(g)) {
       const p = g.p[s];
       if (p.role === 'wildchild' && !isWolf(p) && g.idol && !g.p[g.idol].alive) { turnWolf(g, s); note(g, 'wild', { s }); }
     }
+    const w = verdict(g, final);
+    g.knifed = false;
+    if (w) finish(g, w[0], w[1]);
   },
+  settle(g) { FN.judge(g, true); },
 
   // 出局的人看手机：有技能就能用，没有技能也要点一下，免得看出来
   trigger(g, s) {
@@ -876,8 +928,14 @@ const FN = {
     front(g, { t: 'ask', id: 'speak', seat: s, stage: stage || 'talk', say: [`speak:${s}`], sec: sec === undefined ? g.rules.talkSec : sec, items: { [s]: [{ k: 'speak' }] } });
   },
 
+  // 决斗打断了发言，接着刚才的地方；说话的人跟着出局了就跳过
+  goon(g, b) {
+    if (!b.seat || g.p[b.seat].alive) front(g, b);
+  },
+
   vote(g, tied) {
     const pk = tied && tied.filter(s => g.p[s].alive);
+    if (pk && !pk.length) { g.mem.exiled = 0; front(g, call('nightfall')); return; } // 平票的人都在决斗里出局了
     const voters = alive(g).filter(s => !g.p[s].novote && !(pk && pk.includes(s)));
     const from = pk || alive(g);
     g.votes = {};
@@ -996,7 +1054,7 @@ export function dayAct(g, s, kind, target, now) {
       if (b && b.t === 'ask' && b.seat !== s) {
         if (b.until) b.sec = Math.max(10, Math.ceil((b.until - now) / 1000));
         b.say = null;
-        g.q.unshift(b);
+        g.q.unshift(call('goon', b));
       }
       kill(g, { [s]: 'duel' }, [`duel:${s}`, 'duellose', `out:${s}`], s);
     }
@@ -1037,7 +1095,7 @@ export function view(g, seat) {
   const showVotes = g.stage !== 'vote' && g.tally && g.tally.r === g.round ? g.tally : null;
   const v = {
     n: g.n, round: g.round, stage: g.stage, step: g.step, say: g.say, paused: !!g.paused, rules: g.rules, deck: g.deck,
-    no: b && b.t === 'ask' ? b.no : 0,
+    no: b && b.t === 'ask' ? b.no : 0, at: spot(g), began: g.began,
     today: g.stage === 'night' ? { hush: 0, hex: 0 } : g.today,
     turns: ['talk', 'pk'].includes(g.stage) ? g.turns : null,
     pk: g.stage === 'vote' || g.stage === 'pk' ? g.pk : null,
@@ -1060,7 +1118,7 @@ export function view(g, seat) {
   if (me) {
     v.me = { s: seat, role: me.role, first: me.first, camp: me.camp, alive: me.alive, facts: facts(g, seat) };
     const list = b && b.t === 'ask' && !g.over ? b.items[seat] : null;
-    if (list && list.length) v.ask = { id: b.no, k: list[0].k, ...ITEM[list[0].k].ask(g, seat, list[0]) };
+    if (list && list.length) v.ask = { id: b.no, k: list[0].k, ...question(g, seat, list[0]) };
     const pw = dayPower(g, seat);
     if (pw) v.power = pw;
     if (!me.alive && g.rules.ghost && !g.over && g.round > me.out.r) {
@@ -1073,5 +1131,5 @@ export function view(g, seat) {
 // 当前这一步要回答的座位（一部手机模式用）
 export function waiting(g) {
   const b = g.cur;
-  return b && b.t === 'ask' ? Object.keys(b.items).filter(s => b.items[s].length).map(Number) : [];
+  return b && b.t === 'ask' ? openSeats(b).map(Number) : [];
 }

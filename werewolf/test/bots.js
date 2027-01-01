@@ -40,7 +40,7 @@ export function randomAnswer(ask, r) {
     const t = Object.values(ask.live).find(x => x.set).s;
     return t ? { btn: 'ok', pick: [t] } : { btn: 'skip', pick: [] };
   }
-  const usable = ask.btns.filter(b => (b.n || 0) <= (ask.from || []).length);
+  const usable = ask.btns.filter(b => !b.off && (b.n || 0) <= (ask.from || []).length);
   const main = usable.filter(b => b.id !== 'skip');
   const b = main.length && r() < 0.8 ? main[Math.floor(r() * main.length)] : usable[Math.floor(r() * usable.length)];
   const pool = [...(ask.from || [])];

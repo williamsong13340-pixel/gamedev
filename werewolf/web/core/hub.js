@@ -1,15 +1,17 @@
 // 房间管理：谁在哪个房间、坐几号、能看到什么。不关心跑在哪里：
 //   电脑和网上 → server.mjs；安卓 App → hub.html；都只要转发请求和定时调用 tick。
 //
-//   hub.handle({ method, path, query, body }, reply)   reply(状态码, 对象) 只会调用一次，长轮询时最多等 20 秒
+//   hub.handle({ method, path, query, body }, reply)   reply(状态码, 对象) 只会调用一次，长轮询时最多等 20 秒。
+//                                                       长轮询会返回一个函数，对方断开连接时调用它
 //   hub.tick()                                          每 0.2 秒调用一次
 //   hub.dump() / hub.load(json)                         存盘和恢复
-import { newGame, answer, dayAct, tick, skip, pause, resume, view, checkDeck, GameError } from './engine.js';
+import { newGame, answer, dayAct, tick, skip, spot, pause, resume, view, checkDeck, GameError } from './engine.js';
 import { randomDeck } from './boards.js';
 import { firstConfig, configure } from './config.js';
 
 const WAIT = 20000; // 长轮询最多等多久
-const AWAY = 32000; // 多久没消息算掉线
+const OFF = 12000; // 多久没消息，座位上写“掉线”
+const AWAY = 32000; // 法官多久没消息，别人才能接手
 const IDLE = 4 * 3600e3; // 多久没人用就清掉房间
 
 class Refuse extends Error { constructor(status, msg) { super(msg); this.status = status; } }
@@ -28,8 +30,12 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
   const rooms = new Map();
   let waiters = []; // { room, m, v, reply, until }
 
+  // 每个人在不在线，拼成一串，变了才通知大家
+  const presence = room => { const t = now(); return room.members.map(m => (t - m.seen < OFF ? 'o' : '-') + (m.id === room.host && t - m.seen < AWAY ? 'h' : '')).join(''); };
+
   function bump(room) {
     room.v++;
+    room.on = presence(room);
     room.active = now();
     const mine = waiters.filter(w => w.room === room);
     if (!mine.length) return;
@@ -48,7 +54,7 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
         hostName: (room.members.find(x => x.id === room.host) || {}).name || '',
         hostOn: t - (room.members.find(x => x.id === room.host) || { seen: 0 }).seen < AWAY,
         me: { id: m.id, name: m.name, seat: m.seat },
-        members: room.members.map(x => ({ id: x.id, name: x.name, seat: x.seat, host: x.id === room.host, on: t - x.seen < AWAY })),
+        members: room.members.map(x => ({ id: x.id, name: x.name, seat: x.seat, host: x.id === room.host, on: t - x.seen < OFF })),
         claims: host ? room.claims.map(c => ({ id: c.id, name: c.name, seat: c.seat })) : [],
       },
       game: room.g ? view(room.g, m.seat) : null,
@@ -93,7 +99,7 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
     if (room.g && !room.g.over) {
       // 游戏进行中：只能申请接回某个座位，由法官同意
       const seat = +body.seat || 0;
-      if (!seat) { bump(room); return { busy: true, seats: room.members.filter(m => m.seat).map(m => ({ s: m.seat, name: m.name, on: now() - m.seen < AWAY })) }; }
+      if (!seat) { bump(room); return { busy: true, seats: room.members.filter(m => m.seat).map(m => ({ s: m.seat, name: m.name, on: now() - m.seen < OFF })) }; }
       if (!room.members.some(m => m.seat === seat)) no('没有这个座位');
       room.claims = room.claims.filter(c => c.seat !== seat).slice(-8);
       const c = { id: room.next++, token: token(), name, seat };
@@ -101,21 +107,37 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
       bump(room);
       return { r: room.code, t: c.token, claim: true };
     }
-    const m = addMember(room, name, freeSeat(room));
+    // 名字一样，多半是同一个人换了浏览器（比如先用微信扫，又用相机扫）：问清楚，别一个人占两个座位
+    const twin = room.members.find(m => m.name === name);
+    if (twin && twin.id === room.host) no('法官也叫这个名字，请换一个');
+    if (twin && !body.me) return { same: true, seat: twin.seat };
+    if (twin) {
+      twin.token = token();
+      twin.seen = now();
+      dismiss(twin, '你在别的地方打开了这个房间');
+    }
+    const m = twin || addMember(room, name, freeSeat(room));
     bump(room);
     return { r: room.code, t: m.token };
+  }
+  // 让某个人正在等的请求马上结束
+  function dismiss(m, err) {
+    const gone = waiters.filter(w => w.m === m);
+    waiters = waiters.filter(w => w.m !== m);
+    for (const w of gone) w.reply(403, { err });
   }
 
   function poll(q, reply) {
     const room = find(q);
     const c = room.claims.find(x => x.token === q.t);
-    if (c) { waiters.push({ room, m: null, v: -1, reply: () => reply(200, { claim: true }), until: now() + 1500 }); return; }
+    const wait = w => { waiters.push(w); return () => { waiters = waiters.filter(x => x !== w); }; };
+    if (c) return wait({ room, m: null, v: -1, reply: () => reply(200, { claim: true }), until: now() + 1500 });
     const m = who(room, q.t);
-    const back = now() - m.seen >= AWAY;
+    const back = now() - m.seen >= OFF;
     m.seen = now();
     if (back) bump(room);
-    if (String(room.v) !== String(q.v)) { reply(200, sight(room, m)); return; }
-    waiters.push({ room, m, v: room.v, reply, until: now() + WAIT });
+    if (String(room.v) !== String(q.v)) { reply(200, sight(room, m)); return undefined; }
+    return wait({ room, m, v: room.v, reply, until: now() + WAIT });
   }
 
   // ---------- 房间里的操作 ----------
@@ -129,7 +151,12 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
       if (s && room.members.some(x => x.seat === s && x !== m)) no('这个座位有人了');
       m.seat = s;
     },
-    name(room, m, b) { m.name = cleanName(b.name) || no('名字不能是空的'); if (room.g && m.seat && room.g.p[m.seat]) room.g.p[m.seat].name = m.name; },
+    name(room, m, b) {
+      const name = cleanName(b.name) || no('名字不能是空的');
+      if (room.members.some(x => x !== m && x.name === name)) no('已经有人叫这个名字了');
+      m.name = name;
+      if (room.g && m.seat && room.g.p[m.seat]) room.g.p[m.seat].name = name;
+    },
     leave(room, m) {
       if (room.g && !room.g.over && m.seat) no('游戏正在进行，先等这局结束');
       room.members = room.members.filter(x => x !== m);
@@ -166,9 +193,7 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
       const x = room.members.find(y => y.id === +b.id);
       if (!x || x === m) return;
       room.members = room.members.filter(y => y !== x);
-      const gone = waiters.filter(w => w.m === x);
-      waiters = waiters.filter(w => w.m !== x);
-      for (const w of gone) w.reply(403, { err: '你已经离开这个房间' });
+      dismiss(x, '法官请你离开了座位，可以重新加入');
     },
     claim(room, m, b) {
       const c = room.claims.find(x => x.id === +b.id);
@@ -178,7 +203,7 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
       const seat = room.members.find(x => x.seat === c.seat);
       if (seat) { seat.token = c.token; seat.seen = now(); }
     },
-    skip(room, m, b, t) { skip(playing(room), t); },
+    skip(room, m, b, t) { if (b.at === undefined || b.at === spot(playing(room))) skip(playing(room), t); }, // 已经到下一步了就不跳
     pause(room, m, b, t) { pause(playing(room), t); },
     resume(room, m, b, t) { resume(playing(room), t); },
     lobby(room) { room.g = null; },
@@ -202,8 +227,8 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
     try {
       const { method, path } = req;
       const body = req.body && typeof req.body === 'object' ? req.body : {};
-      if (path === '/api/poll') poll(req.query || {}, reply);
-      else if (method !== 'POST') reply(405, { err: '请求方式不对' });
+      if (path === '/api/poll') return poll(req.query || {}, reply);
+      if (method !== 'POST') reply(405, { err: '请求方式不对' });
       else if (path === '/api/new') reply(200, create(body));
       else if (path === '/api/join') reply(200, join(body));
       else if (path === '/api/do') reply(200, act(body));
@@ -213,6 +238,7 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
       else if (e instanceof Refuse) reply(e.status, { err: e.message });
       else { console.error(e); reply(500, { err: '程序出错了，请刷新页面' }); }
     }
+    return undefined;
   }
 
   function prune(hard) {
@@ -237,10 +263,7 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
     if (t - beat > 4000) {
       beat = t;
       for (const w of waiters) if (w.m) w.m.seen = t;
-      for (const room of rooms.values()) {
-        const on = room.members.map(m => (t - m.seen < AWAY ? 1 : 0)).join('');
-        if (on !== room.on) { room.on = on; bump(room); }
-      }
+      for (const room of rooms.values()) if (presence(room) !== room.on) { const { active } = room; bump(room); room.active = active; }
       prune(false);
     }
   }

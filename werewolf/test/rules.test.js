@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { table, night, day, go, out, win } from './kit.js';
-import { dayAct, dayPower, view, skip } from '../web/core/engine.js';
+import { answer, dayAct, dayPower, skip, tick, view } from '../web/core/engine.js';
 
 const eq = assert.deepEqual;
 const asked = (t, k) => t.asked.filter(a => a.k === k);
@@ -145,7 +145,16 @@ test('野孩子：榜样出局后变狼人；混血儿：跟着选中的人赢',
   t = night(table('wolf halfblood seer witch villager villager'), { halfblood: 1, seer: 2 }); assert.equal(asked(t, 'told')[0].show.res, 'good'); day(t, { 3: 1, 4: 1, 5: 1 }); assert.equal(win(t), 'good'); assert(!t.g.over.seats.includes(2));
 });
 test('盗贼：底牌有狼必须选狼', () => {
-  const t = night(table('wolf thief seer hunter guard villager', {}, 'wolf witch')); const a = asked(t, 'thief')[0]; eq(a.btns, ['c0']); assert.equal(t.g.p[2].role, 'wolf'); assert.equal(asked(t, 'decoy').some(x => x.s === 2), false);
+  const t = night(table('wolf thief seer hunter guard villager', {}, 'wolf witch')); assert.equal(asked(t, 'thief').length, 1); assert.equal(t.g.p[2].role, 'wolf');
+  assert.throws(() => night(table('wolf thief seer hunter guard villager', {}, 'wolf witch'), { thief: 'c1' }), /必须选它/);
+});
+test('盗贼、丘比特：开局每个人的步骤和标题都一样，看不出是谁在选', () => {
+  for (const t of [table('wolf thief seer hunter guard villager', {}, 'wolf witch'), table('wolf thief cupid hunter guard villager', {}, 'wildchild villager')]) {
+    go(t, { thief: 'c0' }, g => g.stage !== 'deal');
+    const steps = s => t.asked.filter(a => a.s === s).map(a => `${a.title.replace(/成为情侣|当榜样/, '')}/${a.btns.length}`);
+    const kinds = s => t.asked.filter(a => a.s === s).map(a => (['card'].includes(a.k) ? 'card' : ['thief', 'blank'].includes(a.k) ? 'cards' : 'pick')).join();
+    for (let s = 2; s <= 6; s++) assert.equal(kinds(s), kinds(1), `${s} 号的步骤不一样：${steps(s)}`);
+  }
 });
 test('小丑被投出局就赢；炸弹人炸死投他的人', () => {
   let t = night(table('wolf wolf jester seer witch hunter')); day(t, { 1: 3, 2: 3, 4: 3 }); assert.equal(win(t), 'jester');
@@ -166,4 +175,43 @@ test('第一夜不袭击的规则、出局翻牌的规则', () => {
 });
 test('房主跳过时，没操作的人按没有行动处理', () => {
   const t = table('wolf wolf seer witch villager villager'); skip(t.g, 0); assert.notEqual(t.g.stage, 'over'); night(t); eq(out(t), []);
+});
+
+test('野孩子：榜样是最后一只狼，被投出去以后游戏继续，野孩子接着当狼', () => {
+  const t = night(table('wolf wildchild seer witch hunter villager'), { wildchild: 1 }); day(t, { 2: 1, 3: 1, 4: 1 });
+  assert.equal(win(t), null); assert.equal(t.g.p[2].camp, 'wolf'); night(t, { knife: 6 }); eq(asked(t, 'knife').map(a => a.s), [2]); eq(out(t), [1, 6]);
+});
+test('时间到了：有狼选好了人，别的狼什么都没点，照样袭击', () => {
+  for (const roles of ['wolf wolf seer witch villager villager', 'wolf wolf wolf seer witch villager villager villager villager']) {
+    for (const over of ['time', 'skip']) {
+      const t = table(roles); go(t, {}, g => g.cur && g.cur.id === 'wolves');
+      const target = t.g.n; answer(t.g, 1, { id: t.g.no, btn: 'ok', pick: [target] }, t.now);
+      if (over === 'skip') skip(t.g, t.now); else { t.now = t.g.cur.until; tick(t.g, t.now); }
+      assert.equal(t.g.night.knife, target);
+    }
+  }
+});
+test('小丑和炸弹人是别人的情侣时，单独获胜也算他自己赢', () => {
+  let t = night(table('wolf wolf cupid jester seer witch villager'), { cupid: [1, 4] }); day(t, { 1: 4, 2: 4, 3: 4, 5: 4 }); assert.equal(win(t), 'jester'); eq(t.g.over.seats, [4]);
+  t = night(table('wolf wolf cupid bomber seer witch villager'), { cupid: [1, 4] }); day(t, { 1: 4, 2: 4, 3: 4, 5: 4, 6: 4, 7: 4 }); assert.equal(win(t), 'bomber'); eq(t.g.over.seats, [4]);
+});
+test('屠边：平民只有混血儿或野孩子时，不会一开局就判狼人赢', () => {
+  let t = night(table('wolf wolf halfblood seer witch hunter', { win: 'edge' }), { halfblood: 1 }); assert.equal(win(t), null);
+  t = night(table('wolf wolf wildchild seer witch hunter', { win: 'edge' }), { wildchild: 6, knife: 6 }); assert.equal(win(t), null);
+});
+test('骑士决斗失败：正在发言的情侣跟着出局，就跳过他；平票的两个人都没了，直接天黑', () => {
+  let t = table('wolf wolf knight cupid seer villager villager', { talk: 'turns' }); go(t, { cupid: [3, 5], free: 'go' }, g => g.cur && g.cur.id === 'speak' && g.cur.seat === 5);
+  dayAct(t.g, 3, 'duel', 6, t.now); go(t, {}, g => g.cur && g.cur.t === 'ask' && g.cur.id !== 'check'); eq(out(t), [3, 5]); assert(![3, 5].includes(t.g.cur.seat));
+  t = night(table('wolf wolf knight cupid seer villager villager'), { cupid: [3, 5] });
+  for (let s = 1; s <= 7; s++) t.votes = { ...t.votes, [`vote@${s}`]: s === 3 || s === 6 ? 5 : s < 3 ? 3 : 'skip' };
+  go(t, { ...t.votes, free: 'go' }, g => g.stage === 'pk' && g.cur && g.cur.id === 'speak'); eq([...t.g.q.at(-1).a].sort(), [3, 5]);
+  dayAct(t.g, 3, 'duel', 6, t.now); t.asked = []; go(t, {}, g => g.stage === 'night'); assert.equal(asked(t, 'vote').length, 0); eq(out(t), [3, 5]);
+});
+
+test('同时看手机的夜晚：操作完的人还能随便点，不影响别人，大家都好了就天亮', () => {
+  const t = table('wolf wolf seer witch villager villager', { pace: 'fast' }); go(t, {}, g => g.cur && g.cur.id === 'wave');
+  const tap = (s, btn, pick = []) => answer(t.g, s, { id: t.g.no, btn, pick }, t.now += 100);
+  tap(5, 'ok', [1]); assert.equal(view(t.g, 5).ask.k, 'spare'); for (let i = 0; i < 5; i++) tap(5, i % 2 ? 'skip' : 'ok', i % 2 ? [] : [2]);
+  tap(6, 'skip'); tap(4, 'skip'); tap(3, 'ok', [1]); assert.equal(view(t.g, 3).ask.title, '1 号是狼人'); tap(3, 'more0'); tap(6, 'skip'); assert.equal(t.g.cur.id, 'wave');
+  tap(1, 'ok', [5]); tap(2, 'ok', [5]); t.now += 5000; tick(t.g, t.now); go(t, { witch: 'save' }, g => g.stage === 'free'); eq(out(t), []);
 });

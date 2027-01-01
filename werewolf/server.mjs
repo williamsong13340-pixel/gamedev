@@ -59,13 +59,17 @@ function file(req, res, pathname) {
 }
 
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url, 'http://x');
+  let url;
+  try { url = new URL(`http://x/${req.url.replace(/^\/+/, '')}`); } catch { return json(res, 400, { err: '地址不对' }); }
   if (!url.pathname.startsWith('/api/')) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { err: '请求方式不对' });
     return file(req, res, url.pathname);
   }
   if (url.pathname === '/api/net') return json(res, 200, { app: false, port: PORT, urls: ONLINE ? [] : lanUrls(PORT) });
-  const go = body => hub.handle({ method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams), body }, (s, d) => json(res, s, d));
+  const go = body => {
+    const drop = hub.handle({ method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams), body }, (s, d) => json(res, s, d));
+    if (drop) res.on('close', drop);
+  };
   if (req.method !== 'POST') return go({});
   let size = 0;
   const parts = [];

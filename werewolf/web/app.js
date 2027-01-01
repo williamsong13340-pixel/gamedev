@@ -58,13 +58,19 @@ function useCloth(night, dim, play) {
 }
 
 // ---------- 法官说话 ----------
+// 返回 true 表示现在出不了声（刷新页面、来电话以后，要点一下屏幕才行）
 function useJudge(g, now, on, wind, solo) {
-  const id = g ? g.say.id : 0;
+  const id = g ? `${g.began}.${g.say.id}` : '';
+  const [heard, setHeard] = useState(sound.audible);
+  const was = useRef(heard);
+  useEffect(() => sound.watch(() => setHeard(sound.audible())), []);
   useEffect(() => { quiet = !on; if (on) sound.load(); }, [on]);
   useEffect(() => {
-    if (!on || !g || g.paused) { sound.hush(); return; }
-    sound.speak(solo ? g.say.lines.map(l => (l === 'deal' ? 'dealpass' : l)) : g.say.lines, now() - g.say.at);
-  }, [id, on, !!g, g && g.paused]);
+    const back = heard && !was.current; // 刚刚能出声：正在等人操作的话，从头再说一遍
+    was.current = heard;
+    if (!on || !g || g.paused || !heard) { sound.hush(); return; }
+    sound.speak(solo ? g.say.lines.map(l => (l === 'deal' ? 'dealpass' : l)) : g.say.lines, back && g.no ? 0 : now() - g.say.at);
+  }, [id, on, g && g.paused, heard]);
   const until = g && !g.paused && g.step && g.step.sec >= 30 && ['speak', 'words', 'free', 'vote'].includes(g.step.id) ? g.step.until : 0;
   useEffect(() => {
     if (!on || !until) return undefined;
@@ -74,9 +80,11 @@ function useJudge(g, now, on, wind, solo) {
     return () => clearTimeout(t);
   }, [until, on]);
   const dark = !!g && on && wind && isDark(g) && !g.paused;
-  useEffect(() => { sound.night(dark); return () => sound.night(false); }, [dark]);
+  useEffect(() => { sound.night(dark); return () => sound.night(false); }, [dark, heard]);
   useEffect(() => () => sound.hush(), []);
+  return on && !!g && !g.over && !heard;
 }
+const Mute = () => html`<p class="alert">现在听不到法官说话。<button onClick=${sound.unlock}>打开声音</button></p>`;
 
 // 玩的时候屏幕不要自己关掉
 function useStay() {
@@ -91,29 +99,33 @@ const PATHS = { pause: 'M8 5v14M16 5v14', play: 'M8 5l11 7-11 7z', skip: 'M5 5l9
 const Tool = ({ k, label, onClick }) => html`<button class="tool" aria-label=${label} title=${label} onClick=${onClick}><svg viewBox="0 0 24 24"><path d=${PATHS[k]} /></svg></button>`;
 
 function TopBar({ title, g, boss, onMenu }) {
-  const [ask, setAsk] = useState(false);
+  const [ask, setAsk] = useState(''); // 正在问要不要跳过哪一步
+  const last = useRef(0);
   const risky = g && g.step && !['speak', 'words', 'free'].includes(g.step.id);
+  const skip = at => { if (Date.now() - last.current > 900) { last.current = Date.now(); boss('skip', { at }); } }; // 连点两下只算一下
+  useEffect(() => { if (ask && g && g.at !== ask) { setAsk(''); toast('已经到下一步了，不用跳过'); } }, [g && g.at]);
   return html`<header class="bar"><h1>${title}</h1><div>
     ${boss && g && !g.over && html`<${Tool} k=${g.paused ? 'play' : 'pause'} label=${g.paused ? '继续' : '暂停'} onClick=${() => boss(g.paused ? 'resume' : 'pause')} />
-      ${!g.paused && html`<${Tool} k="skip" label="跳过这一步" onClick=${() => (risky ? setAsk(true) : boss('skip'))} />`}`}
+      ${!g.paused && html`<${Tool} k="skip" label="跳过这一步" onClick=${() => (risky ? setAsk(g.at) : skip(g.at))} />`}`}
     <${Tool} k="menu" label="菜单" onClick=${onMenu} /></div>
-    ${ask && html`<${Confirm} title="跳过这一步？" text="还没操作的人，这一步算没有行动。" yes="跳过" onYes=${() => boss('skip')} onClose=${() => setAsk(false)} />`}
+    ${ask && html`<${Confirm} title="跳过这一步？" text="还没操作的人，这一步算没有行动。" yes="跳过" onYes=${() => skip(ask)} onClose=${() => setAsk('')} />`}
   </header>`;
 }
 
 const deckIds = deck => ROLE_IDS.filter(x => deck.includes(x));
 
 // ---------- 多手机：一个房间 ----------
-function RoomScreen({ id, leave }) {
+function RoomScreen({ id, leave, rejoin }) {
   const [s, setS] = useState(null);
   const [lost, setLost] = useState(false);
   const [sheet, setSheet] = useState('');
+  const [off, setOff] = useState(null); // 开始的时候有人掉线
   const [voice, setVoice] = useState(store.get('voice', null));
   const [wind, setWind] = useState(store.get('wind', true));
   const conn = useRef(null);
   useStay();
   useEffect(() => {
-    const c = new Room(id, { state: setS, gone: m => { toast(m); leave(); }, lost: setLost });
+    const c = new Room(id, { state: setS, gone: (m, status) => { toast(m); if (status === 403) rejoin(); else leave(); }, lost: setLost });
     conn.current = c;
     return () => c.close();
   }, [id.r, id.t]);
@@ -124,19 +136,27 @@ function RoomScreen({ id, leave }) {
   const host = !!room && room.host;
   const speaking = voice === null ? host : voice;
   useCloth(g ? (g.over ? g.over.win === 'wolf' : isDark(g)) : !room, !!g && isDark(g) && !g.over && g.rules.pace === 'voice', !!g && g.stage !== 'deal');
-  useJudge(g, now, speaking, wind);
+  const mute = useJudge(g, now, speaking, wind);
   const addr = useAddress(sheet === 'qr');
 
   if (!s || s.claim) return html`<main class="gate"><h1>${s ? '等法官同意' : '正在连接'}</h1><p class="hint">${s ? '请法官在手机上点“同意”。' : '如果一直连不上，请检查 WiFi。'}</p><button class="btn line" onClick=${leave}>回首页</button></main>`;
   const act = (btn, pick, ask) => conn.current.do('ans', { id: ask.id, btn, pick });
+  const away = room.members.filter(m => m.seat && !m.on && m.id !== room.me.id).map(m => m.name).join('、');
+  const start = () => (away ? setOff(away) : run('start'));
+  const playing = !!g && !g.over;
+  const back = () => { conn.current.do('leave').catch(() => {}).then(rejoin); };
   return html`<div class="app">
     <${TopBar} title=${g ? phaseName(g) : `房间 ${room.code}`} g=${g} boss=${host ? run : null} onMenu=${() => setSheet('menu')} />
     ${lost && html`<p class="alert">连接断了，正在重新连。</p>`}
     ${!lost && !host && !room.hostOn && html`<p class="alert">${room.hostName}（法官）掉线了。<button onClick=${() => run('takeover')}>我来当法官</button></p>`}
+    ${mute && html`<${Mute} />`}
+    ${!lost && host && playing && away && html`<p class="alert">${away}的手机断开了，请他重新打开网页，或者重新扫码。<button onClick=${() => setSheet('qr')}>二维码</button></p>`}
     ${room.claims.map(c => html`<p class="alert" key=${c.id}>${c.name}想接回 ${c.seat} 号座位。<button onClick=${() => run('claim', { id: c.id, ok: true })}>同意</button><button onClick=${() => run('claim', { id: c.id, ok: false })}>不同意</button></p>`)}
-    ${!g ? html`<${Lobby} s=${s} run=${run} />`
-      : g.over && g.stage === 'over' ? html`<${Over} g=${g}>${host ? html`<button class="btn" onClick=${() => run('start')}>再来一局</button><button class="btn line" onClick=${() => run('lobby')}>换身份或座位</button>` : html`<p class="hint">等 ${room.hostName}开下一局。</p>`}</${Over}>`
-        : html`<${Table} g=${g} now=${now} act=${act} day=${(k, to) => conn.current.do('day', { k, s: to })} />`}
+    ${!g ? html`<${Lobby} s=${s} run=${run} start=${start} />`
+      : g.over && g.stage === 'over' ? html`<${Over} g=${g}>${host ? html`<button class="btn" onClick=${start}>再来一局</button><button class="btn line" onClick=${() => run('lobby')}>换身份或座位</button>` : html`<p class="hint">等 ${room.hostName}开下一局。</p>`}</${Over}>`
+        : html`<${Table} g=${g} now=${now} act=${act} day=${(k, to) => conn.current.do('day', { k, s: to })}>
+          ${host && g.paused && html`<button class="btn wide" onClick=${() => run('resume')}>继续</button>`}
+          ${!host && !room.me.seat && html`<button class="btn text" onClick=${back}>我有座位，要接着玩</button>`}</${Table}>`}
     ${sheet === 'menu' && html`<${Sheet} title="菜单" onClose=${() => setSheet('')}>
       <${Switch} on=${speaking} set=${v => { if (v) sound.unlock(); setVoice(v); store.set('voice', v); }} text="这部手机播放法官的声音" hint="一般只开法官那一部。" />
       ${speaking && html`<${Switch} on=${wind} set=${v => { setWind(v); store.set('wind', v); }} text="夜里放风声" hint="盖住点屏幕的声音。" />`}
@@ -146,6 +166,7 @@ function RoomScreen({ id, leave }) {
         ${host && g && !g.over && html`<button class="btn line" onClick=${() => setSheet('end')}>结束这一局</button>`}
         ${(!g || g.over || !room.me.seat) && html`<button class="btn line" onClick=${() => { run('leave'); leave(); }}>离开房间</button>`}
       </div></${Sheet}>`}
+    ${off && html`<${Confirm} title=${`${off}掉线了`} text="他的手机没有连上，开始以后大家要停下来等他。最好先请他重新打开网页，或者重新扫码。" yes="照样开始" no="等一等" onYes=${() => run('start')} onClose=${() => setOff(null)} />`}
     ${sheet === 'deck' && g && html`<${Book} only=${deckIds(g.deck)} onClose=${() => setSheet('')} />`}
     ${sheet === 'qr' && html`<${Sheet} title=${`房间 ${room.code}`} onClose=${() => setSheet('')}>${addr.url ? html`<div class="qr-big"><${QR} text=${`${addr.url}/?r=${room.code}`} /></div><p class="lead">${addr.url}</p>` : html`<p class="lead">没有网络。</p>`}<p class="hint">掉线的人重新扫码，选自己的座位，你点同意就能接着玩。</p></${Sheet}>`}
     ${sheet === 'end' && html`<${Confirm} title="结束这一局？" text="大家会回到等候室，这局不算输赢。" yes="结束" bad onYes=${() => run('lobby')} onClose=${() => setSheet('')} />`}
@@ -162,12 +183,13 @@ function SoloScreen({ first, leave, setup }) {
   const v = view(g, 0);
   useStay();
   useCloth(g.over ? g.over.win === 'wolf' : isDark(g), isDark(g) && !g.over, g.stage !== 'deal');
-  useJudge(v, Date.now, voice, wind, true);
+  const mute = useJudge(v, Date.now, voice, wind, true);
   const boss = a => { soloDo[a](g); touch(); };
   const again = () => { ref.current = soloDeal(store.get('solo.cfg', null) || { n: g.n, board: 'custom', roles: g.deck, rules: g.rules }, g.order.map(s => g.p[s].name)); touch(); };
   const quit = () => { store.del('solo.game'); leave(); };
   return html`<div class="app">
     <${TopBar} title=${phaseName(v)} g=${v} boss=${boss} onMenu=${() => setSheet('menu')} />
+    ${mute && !v.paused && html`<${Mute} />`}
     <${Solo} g=${g} touch=${touch} onAgain=${again} onSetup=${() => { store.del('solo.game'); setup(); }} />
     ${sheet === 'menu' && html`<${Sheet} title="菜单" onClose=${() => setSheet('')}>
       <${Switch} on=${voice} set=${x => { if (x) sound.unlock(); setVoice(x); store.set('voice.solo', x); }} text="播放法官的声音" />
@@ -201,6 +223,7 @@ function App({ back }) {
   }, []);
   const home = () => { store.del('room'); if (location.search.includes('r=')) history.replaceState(null, '', location.pathname + (native ? '?app=1' : '')); setPage({ k: 'home' }); };
   const enter = id => { store.set('room', id); setPage({ k: 'room', id }); };
+  const rejoin = () => { const { r } = page.id; store.del('room'); setPage({ k: 'join', code: r }); }; // 被请出去，或者要接回座位：直接到加入页
   // 返回键：先关面板，再回首页；玩的时候不退出
   const at = useRef(null);
   at.current = { k: page.k, home };
@@ -230,8 +253,8 @@ function App({ back }) {
   };
   place = page.k;
   let body;
-  if (page.k === 'room') body = html`<${RoomScreen} key=${page.id.t} id=${page.id} leave=${home} />`;
-  else if (page.k === 'join') body = html`<${Plain} night><${Join} code=${code} onIn=${enter} onBack=${home} /></${Plain}>`;
+  if (page.k === 'room') body = html`<${RoomScreen} key=${page.id.t} id=${page.id} leave=${home} rejoin=${rejoin} />`;
+  else if (page.k === 'join') body = html`<${Plain} night><${Join} code=${page.code || code} onIn=${enter} onBack=${home} /></${Plain}>`;
   else if (page.k === 'setup') body = html`<${Plain}><${SoloSetup} onBack=${home} onStart=${g => { store.set('solo.game', g); setPage({ k: 'solo', g }); }} /></${Plain}>`;
   else if (page.k === 'solo') body = html`<${SoloScreen} first=${page.g} leave=${home} setup=${() => setPage({ k: 'setup' })} />`;
   else body = html`<${Plain} night><${Home} mode=${mode} saved=${savedSolo()} onResume=${() => setPage({ k: 'solo', g: savedSolo() })} onNew=${() => setSheet('new')} onJoin=${() => setPage({ k: 'join' })}

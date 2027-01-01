@@ -23,7 +23,8 @@ for (const c of cases) {
       const r = rng(i * 131 + c.name.length);
       const { g } = play({ n: c.n, roles: c.roles, rules: { ...someRules(r, i), ...c.rules }, r, hooks: { step: sane } });
       assert(['wolf', 'good', 'lovers', 'jester', 'bomber', 'none'].includes(g.over.win));
-      for (const s of g.over.seats) assert.equal(campOf(g, s), g.over.win);
+      const { win, seats } = g.over;
+      for (const s of seats) assert(campOf(g, s) === win || (['jester', 'bomber'].includes(win) && g.p[s].role === win), `${s} 号不该算赢`);
     }
   });
 }
@@ -36,6 +37,15 @@ function sane(g) {
   JSON.stringify(g); // 能存盘
   assert(!/undefined|NaN/.test(linesText(g.say.lines)), g.say.lines.join());
   for (const s of g.order) if (g.p[s].alive) assert(!g.p[s].out);
+  sameLook(g);
+}
+// 大家同时看手机的时候（快节奏的夜晚、开局选东西），每部手机的按钮要一样多，旁边的人才看不出谁有技能
+function sameLook(g) {
+  const b = g.cur;
+  if (!b || b.t !== 'ask' || g.stage !== 'night' || g.rules.pace !== 'fast') return;
+  const n = {};
+  for (const s of g.order) if (g.p[s].alive) { const { ask } = view(g, s); assert(ask, `${s} 号没有东西可点`); (n[ask.btns.length] = n[ask.btns.length] || []).push(`${s}:${ask.k}`); }
+  assert(Object.keys(n).length < 2, `按钮数量不一样 ${JSON.stringify(n)}`);
 }
 
 test('看不到不该看的：偷偷交换两个陌生人的身份，我看到的画面不能变', () => {

@@ -66,7 +66,7 @@ test('法官掉线以后别人可以接手', async () => {
   assert.equal((await m.act(1, 'takeover')).s, 200); assert.equal((await m.see(1)).room.host, true); assert.equal((await m.see(0)).room.host, false);
 });
 test('长轮询：没变化等 20 秒，有变化马上回', async () => {
-  const w = world(); const m = await room(w, 2); w.go(5000);
+  const w = world(); const m = await room(w, 2); w.go(20000); // 朋友早就断开了，后面不会再变
   const v = await m.see(0); let got = null; const ask = () => { got = null; w.call('GET', '/api/poll', { r: m.r, t: m.T[0], v: v.v }).then(x => { got = x; }); };
   ask(); w.go(19000); await 0; await 0; assert.equal(got, null); w.go(1400); await 0; await 0; assert.equal(got.v, v.v); assert.equal(got.room, undefined);
   ask(); await m.act(1, 'sit', { seat: 5 }); await 0; await 0; assert(got.room.members.some(x => x.seat === 5));
@@ -86,4 +86,27 @@ test('乱七八糟的请求不会让程序出错', async () => {
   for (const a of ['constructor', '__proto__', 'toString', '', null, {}, 'ans', 'day', 'claim', 'sit']) for (const more of [{}, { id: {}, btn: [], pick: 'x' }, { k: '__proto__', s: 'NaN' }, { seat: 1.5 }]) { const x = await m.act(1, a, more); assert.notEqual(x.s, 500, JSON.stringify([a, more, x])); }
   for (const p of ['/api/none', '/api/new', '/api/join', '/api/do']) for (const b of [{}, { r: '__proto__' }, { r: m.r }, { r: m.r, t: {} }]) assert.notEqual((await w.post(p, b)).s, 500);
   assert.equal((await w.call('GET', '/api/do', {})).s, 405);
+});
+
+test('跳过慢了一拍：已经到下一步就不跳', async () => {
+  const w = world(); const m = await room(w); await m.act(0, 'start');
+  for (let i = 0; i < 6; i++) { const v = await m.see(i); await m.act(i, 'ans', { id: v.game.ask.id, btn: 'ok', pick: [] }); }
+  let v = await m.see(0); while (v.game.step?.id !== 'wolves') { w.go(200); v = await m.see(0); }
+  const old = v.game.at; await m.act(0, 'skip', { at: old }); v = await m.see(0); while (!v.game.step) { w.go(200); v = await m.see(0); }
+  const { id } = v.game.step; await m.act(0, 'skip', { at: old }); assert.equal((await m.see(0)).game.step.id, id);
+  await m.act(0, 'skip', { at: v.game.at }); assert.notEqual((await m.see(0)).game.step?.id, id);
+});
+test('同一个人换了浏览器再扫码：接着用原来的座位，不占两个', async () => {
+  const w = world(); const m = await room(w, 3); let gone = null;
+  const v = await m.see(1); w.call('GET', '/api/poll', { r: m.r, t: m.T[1], v: v.v }).then(x => { gone = x; });
+  const q = await w.post('/api/join', { r: m.r, name: '朋友1' }); assert.equal(q.same, true); assert.equal(q.seat, 2); assert.equal(gone, null);
+  const d = await w.post('/api/join', { r: m.r, name: '朋友1', me: true }); await 0; assert.equal(gone.s, 403);
+  const x = await w.call('GET', '/api/poll', { r: m.r, t: d.t, v: -1 }); assert.equal(x.room.me.seat, 2); assert.equal(x.room.members.length, 3);
+  assert.equal((await w.post('/api/join', { r: m.r, name: '阿明', me: true })).s, 400); assert.equal((await m.act(2, 'name', { name: '朋友1' })).s, 400);
+});
+test('手机断开：很快显示掉线；断开的长轮询不再算在线', async () => {
+  const w = world(); const m = await room(w, 2); w.go(1000);
+  const v = await m.see(1); const drop = w.hub.handle({ method: 'GET', path: '/api/poll', query: { r: m.r, t: m.T[1], v: v.v } }, () => {});
+  w.go(9000); assert.equal((await m.see(0)).room.members[1].on, true);
+  drop(); w.go(16000); const h = await m.see(0); assert.equal(h.room.members[1].on, false); assert.equal(h.room.hostOn, true);
 });

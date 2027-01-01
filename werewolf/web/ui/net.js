@@ -38,7 +38,7 @@ export class Room {
       this.woke = false;
       try {
         const t0 = Date.now();
-        const d = await call(`/api/poll?r=${this.r}&t=${this.t}&v=${this.v}`, { onStart: s => { this.stop = s; } }, 27000);
+        const d = await call(`/api/poll?r=${this.r}&t=${this.t}&v=${this.v}`, { onStart: s => { this.stop = s; } }, 24000);
         if (!this.live) return;
         this.fails = 0;
         this.on.lost(false);
@@ -47,7 +47,7 @@ export class Room {
         else if (d.room) { this.v = d.v; this.on.state(d); } else if (Date.now() - t0 < 300) await this.rest(300);
       } catch (e) {
         if (!this.live) return;
-        if (e instanceof Refused && (e.status === 403 || e.status === 404)) { this.close(); this.on.gone(e.message); return; }
+        if (e instanceof Refused && (e.status === 403 || e.status === 404)) { this.close(); this.on.gone(e.message, e.status); return; }
         if (this.woke) continue;
         this.fails++;
         if (this.fails > 1) this.on.lost(true);

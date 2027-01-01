@@ -87,6 +87,7 @@ svg .ln { fill: none; stroke: var(--ink); stroke-linecap: round; }
 .btn.wide { width: 100%; }
 .btn.text { width: 100%; background: none; color: var(--soft); font-weight: 500; font-size: 15px; min-height: 44px; }
 .btn.text::after { display: none; }
+.btn.gone { visibility: hidden; }
 .acts, .row { display: flex; gap: 10px; }
 .acts > .btn, .row > .btn { flex: 1; }
 .acts.col { flex-direction: column; }
@@ -139,6 +140,11 @@ svg .ln { fill: none; stroke: var(--ink); stroke-linecap: round; }
 .empty .disc { fill: transparent; stroke: var(--ink); stroke-width: 1.4; stroke-dasharray: 3.4 3.2; }
 .empty .no b { color: var(--ink); } .empty .nm { color: var(--soft); font-weight: 400; } .empty .ring { opacity: .45; }
 .many .no { width: 48px; height: 48px; } .many .no b { font-size: 19px; } .many .tags { min-height: 17px; line-height: 17px; }
+@media (max-height: 720px) {
+  .many .side { gap: 1px; } .many .no { width: 40px; height: 40px; } .many .no b { font-size: 17px; }
+  .many .nm { font-size: 13px; line-height: 1.2; min-height: 16px; } .many .tags { min-height: 15px; line-height: 15px; font-size: 12px; }
+  .many ~ .panel { min-height: 150px; padding-block: 8px; gap: 8px; } .many ~ .panel .stamp { font-size: 26px; padding-block: 8px; margin: 2px 0; } .many ~ .panel .stamp-role .cut { width: 64px; }
+}
 @keyframes turn { to { transform: rotate(1turn); } }
 
 .panel { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; gap: 12px; padding: 12px 16px; min-height: 178px; }

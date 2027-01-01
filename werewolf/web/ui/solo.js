@@ -1,18 +1,25 @@
 // 一部手机轮流用：手机放在桌子中间当法官。整局都在这部手机里算，不需要网络
-import { html, cls, useState, useEffect, useRef, store, toast, Sheet, Confirm } from './lib.js';
+import { html, useState, useEffect, useRef, useFresh, store, toast, Sheet } from './lib.js';
 import { Roundel, SeatArt } from './art.js';
 import { Table } from './table.js';
 import { Over } from './over.js';
 import { BoardCard, Setup } from './setup.js';
 import { no } from './words.js';
 import { newGame, answer, dayAct, dayPower, tick, skip, pause, resume, view, waiting, checkDeck } from '../core/engine.js';
+import { ROLES } from '../core/roles.js';
 import { firstConfig, configure } from '../core/config.js';
 import { randomDeck } from '../core/boards.js';
 
 const now = () => Date.now();
 const NOLIMIT = { pace: 'voice', voteSec: 0, ghost: false, solo: true };
 
-export const savedSolo = () => { const g = store.get('solo.game', null); return g && g.v === 1 && !g.over ? g : null; };
+// 上次没玩完的那一局。离开的时候没来得及暂停的话，从最后一次存盘的时间算起
+export const savedSolo = () => {
+  const g = store.get('solo.game', null);
+  if (!g || g.v !== 1 || g.over) return null;
+  pause(g, g.saved || now());
+  return g;
+};
 
 function deal(cfg, names) {
   const roles = cfg.board === 'random' ? randomDeck(cfg.n) : cfg.roles;
@@ -39,31 +46,38 @@ export function SoloSetup({ onStart, onBack }) {
 }
 
 // 传手机：先确认是谁拿着，再给他看
-const Gate = ({ seat, name, why, onOpen }) => html`<main class="gate">
+const Gate = ({ seat, name, why, onOpen }) => { const ready = useFresh(seat); return html`<main class="gate">
   <${Roundel}><b class="big">${seat}</b></${Roundel}>
   <h1>把手机交给 ${seat} 号${name ? ` ${name}` : ''}</h1>
   <p class="hint">${why}</p>
-  <button class="btn wide" onClick=${onOpen}>我是 ${seat} 号</button>
-</main>`;
+  <button class="btn wide" onClick=${() => ready() && onOpen()}>我是 ${seat} 号</button>
+</main>`; };
 
 export function useSolo(first) {
   const ref = useRef(first);
   const [, redraw] = useState(0);
-  const touch = () => { store.set('solo.game', ref.current); redraw(x => x + 1); };
+  const touch = () => { ref.current.saved = now(); store.set('solo.game', ref.current); redraw(x => x + 1); };
   useEffect(() => { const t = setInterval(() => { if (tick(ref.current, now())) touch(); }, 200); return () => clearInterval(t); }, []);
+  // 来电话、切到别的应用、锁屏：自动暂停，回来再点继续
+  useEffect(() => {
+    const away = () => { const g = ref.current; if (document.visibilityState === 'hidden' && !g.over && !g.paused) { pause(g, now()); touch(); } };
+    document.addEventListener('visibilitychange', away);
+    return () => document.removeEventListener('visibilitychange', away);
+  }, []);
   return [ref, touch];
 }
 
 export function Solo({ g, touch, onAgain, onSetup }) {
   const [open, setOpen] = useState('');
   const [votes, setVotes] = useState(null); // { no, v: {座位: 投给谁} }
-  const [using, setUsing] = useState(0); // 哪个座位在用白天技能
+  const [using, setUsing] = useState(null); // 白天技能：{ s: 谁, k: 哪个技能, sure: 真的能用 }
   const [ask, setAsk] = useState(false);
   const cur = g.cur;
   const list = waiting(g);
   const id = cur && cur.t === 'ask' ? cur.id : '';
   const quiet = g.paused || g.over;
-  useEffect(() => { setUsing(0); setAsk(false); }, [g.no, g.stage]);
+  const ready = useFresh(`${g.no}.${g.stage}`);
+  useEffect(() => { setUsing(null); setAsk(false); }, [g.no, g.stage]);
 
   if (g.over && !cur) return html`<${Over} g=${view(g, 0)}><button class="btn" onClick=${onAgain}>再来一局</button><button class="btn line" onClick=${onSetup}>换身份</button></${Over}>`;
 
@@ -88,7 +102,7 @@ export function Solo({ g, touch, onAgain, onSetup }) {
       const last = all[all.indexOf(next) - 1];
       const back = () => { const v = { ...mine }; delete v[last]; setVotes({ no: g.no, v }); };
       return html`<${Table} g=${{ ...base, step: { id: 'tick', seat: next }, ask: { ...q, id: `${q.id}.${next}`, k: 'tick', quick: true, title: `${no(next)}指着谁？`, hint: '点一下那个人的座位，马上记下一个。', btns: [{ id: 'ok', text: '投他', n: 1 }, { id: 'skip', text: `${no(next)}弃票`, tone: 'mute' }] } }} now=${now} solo
-        act=${async (btn, pick) => put(btn === 'skip' ? 0 : pick[0])}>${last ? html`<button class="btn text" onClick=${back}>记错了，重记 ${last} 号</button>` : null}</${Table}>`;
+        act=${async (btn, pick) => put(btn === 'skip' ? 0 : pick[0])}><button class=${last ? 'btn text' : 'btn text gone'} disabled=${!last} onClick=${back}>记错了，重记 ${last} 号</button></${Table}>`;
     }
     const count = {};
     for (const s of all) count[mine[s]] = (count[mine[s]] || 0) + 1;
@@ -112,15 +126,29 @@ export function Solo({ g, touch, onAgain, onSetup }) {
   // 白天：大家一起看的画面
   const talking = !quiet && ['speak', 'words'].includes(id) && list.length > 0;
   const free = !quiet && id === 'free';
-  const canUse = !quiet && ['talk', 'pk', 'free'].includes(g.stage) && cur && cur.t === 'ask';
+  // 白天技能：不管点谁，问的都一样，到最后确认才说能不能用，不然点一圈就知道谁是狼了
+  const skills = [['boom', '自爆', g.deck.some(r => ROLES[r].boom)], ['duel', '决斗', g.deck.includes('knight')]].filter(x => x[2]);
+  const canUse = !quiet && ['talk', 'pk', 'free'].includes(g.stage) && cur && cur.t === 'ask' && skills.length > 0;
   const v = view(g, 0);
-  if (using) v.power = dayPower(g, using);
-  const day = async (k, to) => { if (k) { dayAct(g, using, k, to, now()); touch(); } setUsing(0); };
-  return html`<${Table} g=${v} now=${now} solo using=${using} day=${day}>
-    ${!using && talking && html`<button class="btn wide" onClick=${() => { answer(g, cur.seat, { id: g.no, btn: 'ok' }, now()); touch(); }}>${no(cur.seat)}说完了</button>`}
-    ${!using && free && html`<button class="btn wide" onClick=${() => { skip(g, now()); touch(); }}>讨论结束，投票</button>`}
-    ${!using && canUse && html`<button class="btn text" onClick=${() => setAsk(true)}>有人要自爆或决斗</button>`}
-    ${ask && html`<${Sheet} title="谁要用技能？" onClose=${() => setAsk(false)}><p class="hint">狼人自爆，或者骑士决斗，请他自己喊出来再点。</p><div class="acts col">${g.order.filter(s => g.p[s].alive).map(s => html`<button class="btn line" onClick=${() => { setAsk(false); if (dayPower(g, s)) setUsing(s); else toast(`${no(s)}现在没有可以用的技能`); }}>${no(s)} ${g.p[s].name}</button>`)}</div></${Sheet}>`}
+  const real = using && dayPower(g, using.s);
+  if (using && using.k) v.power = using.sure ? real : { k: using.k, n: using.k === 'duel' ? 1 : 0, from: using.k === 'duel' ? g.order.filter(s => s !== using.s && g.p[s].alive) : [] };
+  const day = async (k, to) => {
+    if (!k) { setUsing(null); return ''; }
+    if (!real || real.k !== k) { setUsing(null); toast(`${no(using.s)}不能${k === 'boom' ? '自爆' : '决斗'}`); return ''; }
+    if (real.n && !to) { setUsing({ ...using, sure: true }); return 'more'; } // 白狼王还要选带走谁
+    dayAct(g, using.s, k, to, now());
+    touch();
+    setUsing(null);
+    return '';
+  };
+  const choosing = using && !using.k;
+  return html`<${Table} g=${v} now=${now} solo using=${using && using.k ? using : null} day=${day}>
+    ${choosing && html`<div class="prompt"><h2>${no(using.s)}要用什么技能？</h2><div class="acts">${skills.map(([k, text]) => html`<button class="btn" onClick=${() => setUsing({ ...using, k })}>${text}</button>`)}<button class="btn line" onClick=${() => setUsing(null)}>先不用</button></div></div>`}
+    ${!using && talking && html`<button class="btn wide" onClick=${() => { if (!ready()) return; answer(g, cur.seat, { id: g.no, btn: 'ok' }, now()); touch(); }}>${no(cur.seat)}说完了</button>`}
+    ${!using && free && html`<button class="btn wide" onClick=${() => { if (!ready()) return; skip(g, now()); touch(); }}>讨论结束，投票</button>`}
+    ${!using && canUse && html`<button class="btn text" onClick=${() => setAsk(true)}>有人要${skills.map(x => x[1]).join('或')}</button>`}
+    ${!!g.paused && html`<button class="btn wide" onClick=${() => { resume(g, now()); touch(); }}>继续</button>`}
+    ${ask && html`<${Sheet} title="谁要用技能？" onClose=${() => setAsk(false)}><p class="hint">请他自己喊出来，再点他的号码。</p><div class="acts col">${g.order.filter(s => g.p[s].alive).map(s => html`<button class="btn line" onClick=${() => { setAsk(false); setUsing({ s, k: skills.length > 1 ? '' : skills[0][0] }); }}>${no(s)} ${g.p[s].name}</button>`)}</div></${Sheet}>`}
   </${Table}>`;
 }
 

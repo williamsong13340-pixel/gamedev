@@ -22,6 +22,10 @@ export function load() {
   return loading;
 }
 
+// 能不能出声变了（比如来电话、刷新页面），告诉界面
+let changed = () => {};
+export const watch = f => { changed = f; return () => { changed = () => {}; }; };
+
 // 浏览器要求：必须在手指点击的时候调用一次，才能出声
 export function unlock() {
   const A = window.AudioContext || window.webkitAudioContext;
@@ -30,11 +34,12 @@ export function unlock() {
     ctx = new A();
     out = ctx.createGain();
     out.connect(ctx.destination);
+    ctx.onstatechange = () => changed();
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* 只有苹果有 */ }
   }
-  if (ctx.state !== 'running') ctx.resume().catch(() => {});
+  if (ctx.state !== 'running') ctx.resume().catch(() => {}); else changed();
 }
-export const audible = () => !!ctx && ctx.state === 'running';
+export const audible = () => (ctx ? ctx.state === 'running' : !(window.AudioContext || window.webkitAudioContext));
 
 function clip(key) {
   if (cache.has(key)) return cache.get(key);

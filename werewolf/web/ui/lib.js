@@ -11,6 +11,13 @@ export const store = {
   del(k) { try { localStorage.removeItem(`ww.${k}`); } catch (e) { /* 同上 */ } },
 };
 
+// 画面刚换的半秒里不接受点击，免得连点两下点到了下一步（比如查验结果一闪就没了）
+export function useFresh(key, ms = 450) {
+  const at = useRef(null);
+  if (!at.current || at.current.key !== key) at.current = { key, t: performance.now() };
+  return () => performance.now() - at.current.t > ms;
+}
+
 // 安卓 App 里会有这个对象
 export const native = window.AppNative || null;
 

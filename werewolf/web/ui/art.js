@@ -133,6 +133,9 @@ export const CardBack = () => {
 export const CardFace = ({ role, children }) => html`<svg class="card-art" viewBox=${`0 0 ${W} ${H}`} aria-hidden="true"><path class="bd" stroke-width="3" d=${frame()} /><${Corners} /></svg>
   <div class="card-in"><${Cut} id=${ROLES[role].icon} /><h3>${ROLES[role].name}</h3>${children}</div>`;
 
+export const BlankFace = () => html`<svg class="card-art" viewBox=${`0 0 ${W} ${H}`} aria-hidden="true"><path class="bd" stroke-width="3" d=${frame()} /><${Corners} /></svg>
+  <div class="card-in"><${Cut} id="card-pick" /><h3>空牌</h3><p class="tip">这一步和你无关，随便选一张就行。</p></div>`;
+
 // 座位号外面开的花
 const bloom = once(() => petals(14, 24.5, 32, 5.2));
 const ring20 = once(() => beads(22, 27));
