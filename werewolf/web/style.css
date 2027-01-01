@@ -112,7 +112,7 @@ svg .ln { fill: none; stroke: var(--ink); stroke-linecap: round; }
 .side { display: flex; flex-direction: column; justify-content: space-around; gap: 4px; }
 .mid { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-width: 0; padding: 0 2px; }
 .mid .roundel { max-width: 250px; }
-.caption { font: 900 18px/1.5 var(--song); text-align: center; min-height: 3em; text-wrap: balance; }
+.caption { font: 900 18px/1.5 var(--song); text-align: center; min-height: 3em; text-wrap: balance; } .caption span { display: inline-block; }
 
 .seat { display: flex; flex-direction: column; align-items: center; width: 100%; padding: 2px 0 0; border-radius: 12px; }
 .no { position: relative; width: 64px; height: 64px; display: grid; place-items: center; flex: none; }
@@ -125,6 +125,9 @@ svg .ln { fill: none; stroke: var(--ink); stroke-linecap: round; }
 .tags i { font-style: normal; font-weight: 650; white-space: nowrap; }
 .tags em { font-style: normal; color: var(--soft); font-variant-numeric: tabular-nums; }
 .tags .bad { color: var(--seal); } .tags .gold { color: var(--gold); } .tags .mute { color: var(--soft); font-weight: 450; }
+/* 狼同伴：空心的红圈；选中要袭击的人是实心的红花，两样分得清 */
+.mate .disc { fill: transparent; stroke: var(--seal); stroke-width: 3; } .mate .no b, .mate .nm { color: var(--seal); } .mate .ring { stroke: var(--seal); }
+.mate.sel .disc { fill: var(--seal); } .mate.sel .no b { color: var(--ground); } .mate.cannot { opacity: .7; }
 .me .nm { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
 .can .ring { animation: turn 26s linear infinite; }
 .sel .bloom { transform: none; opacity: 1; fill: var(--seal); }
@@ -158,7 +161,8 @@ svg .ln { fill: none; stroke: var(--ink); stroke-linecap: round; }
 .prompt { display: flex; flex-direction: column; gap: 8px; text-align: center; }
 .prompt h2 { font-size: 25px; }
 .prompt .acts { margin-top: 6px; }
-.hint { color: var(--soft); font-size: 15px; text-align: center; text-wrap: pretty; }
+.team { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 17px; line-height: 1.4; color: var(--seal); } .team span { word-break: keep-all; text-wrap: balance; } .team b { font-weight: 750; } .team .icon { width: 24px; height: 24px; flex: none; }
+.hint { color: var(--soft); font-size: 15px; text-align: center; text-wrap: pretty; white-space: pre-line; }
 .idle { margin: auto 0; padding: 8px 0; text-align: center; font: 900 20px/1.5 var(--song); color: var(--soft); }
 .foot { display: flex; gap: 10px; padding: 6px 16px calc(12px + env(safe-area-inset-bottom)); }
 .foot .btn { flex: 1; padding-inline: 8px; }
@@ -190,8 +194,10 @@ svg .ln { fill: none; stroke: var(--ink); stroke-linecap: round; }
 .card-in h3 { font-size: 15.5cqw; letter-spacing: .06em; margin-right: -.06em; }
 .card-in .camp { font-size: max(11px, 5.8cqw); color: var(--soft); }
 .card-in .tip { font-size: max(12px, 6.3cqw); line-height: 1.45; margin-top: 2.5cqw; text-wrap: balance; }
-.under { min-height: 3.1em; }
-.facts { text-align: center; font-weight: 600; font-size: 16px; line-height: 1.5; }
+.above { min-height: 4.4em; display: flex; flex-direction: column; justify-content: flex-end; }
+.under { min-height: 1.5em; }
+.facts { text-align: center; font-weight: 600; font-size: 16px; line-height: 1.5; text-wrap: balance; word-break: keep-all; }
+.facts .mates, .facts .secret { font-size: 20px; font-weight: 750; color: var(--seal); } .facts .long { font-size: 17px; }
 .pad { width: min(66vw, 250px); }
 [data-dim] .face { filter: brightness(.55); }
 .peek-over { position: fixed; inset: 0; z-index: 30; background: var(--ground); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 20px; touch-action: none; user-select: none; -webkit-user-select: none; }

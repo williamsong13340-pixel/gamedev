@@ -15,7 +15,8 @@ export const ROLES = {
   wolf: {
     name: '狼人', camp: 'wolf', kind: 'wolf', max: 4, icon: 'wolf-head', boom: true,
     tip: '每晚和同伴一起选一个人袭击。',
-    rule: ['每晚和狼同伴一起选一个人袭击，也可以不袭击，或者袭击自己人。',
+    rule: ['每晚和狼同伴一起选一个人袭击，也可以不袭击，或者袭击自己人。轮到狼人时，手机上会写着同伴是谁、选了谁。',
+      '几只狼要选同一个人。选得不一样，手机会提醒你们改；时间到了还不一样，就按多数算，一样多就随机挑一个。',
       '白天发言时可以自爆：自己出局，当天不再投票，直接天黑。'],
   },
   wolfking: {
@@ -42,10 +43,10 @@ export const ROLES = {
   },
   hidden: {
     name: '隐狼', camp: 'wolf', kind: 'wolf', max: 1, icon: 'sheep', seen: 'good', lone: true, quiet: true,
-    tip: '预言家查你是好人。你知道谁是狼，他们不知道你。',
+    tip: '预言家查你是好人。狼人不知道你是谁。',
     rule: ['预言家和守墓人看到的结果都是“好人”，驯熊师和狐狸也发现不了。',
-      '你知道狼同伴是谁，他们不知道你是谁。夜里不要跟着狼人睁眼。',
-      '其他狼人全部出局后，从下一夜开始由你来袭击。',
+      '夜里不跟狼人一起睁眼，法官会单独叫你。你知道谁是狼人，他们不知道你是谁（可以在规则里改成互相都不知道）。',
+      '其他狼人全部出局后，从下一夜开始，由你在自己的回合里袭击。',
       '不能自爆。'],
   },
   seed: {
@@ -69,7 +70,7 @@ export const ROLES = {
     tip: '每晚看清一个人的具体身份。你和狼人互不认识。',
     rule: ['每晚单独睁眼，查看一名玩家的具体身份，不能重复查同一人。',
       '和其他狼人互相不认识，夜里不要跟着狼人睁眼。',
-      '其他狼人全部出局后，从下一夜开始由你来袭击。',
+      '其他狼人全部出局后，从下一夜开始，由你在自己的回合里袭击。',
       '不能自爆。'],
   },
   evilknight: {
@@ -235,7 +236,8 @@ export const ROLES = {
 export const ROLE_IDS = Object.keys(ROLES);
 
 // 夜里法官叫人的顺序（只叫本局有的）。wolves 表示所有一起袭击的狼人。
-export const NIGHT_ORDER = ['magician', 'nightmare', 'dreamer', 'guard', 'gargoyle', 'wolves',
+// 隐狼和石像鬼不跟大家一起，各有自己的回合：其他狼人都出局以后，也在自己的回合里袭击，所以都排在女巫前面。
+export const NIGHT_ORDER = ['magician', 'nightmare', 'dreamer', 'guard', 'gargoyle', 'wolves', 'hidden',
   'witch', 'seer', 'psychic', 'fox', 'demonhunter', 'crow', 'silencer', 'gravekeeper'];
 
 export const roleName = id => (ROLES[id] ? ROLES[id].name : '');

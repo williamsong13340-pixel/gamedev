@@ -1,9 +1,9 @@
 // 牌桌：座位、中间的团花、法官字幕、轮到自己时的操作。多手机和一部手机两种玩法共用
 import { html, cls, useState, useEffect, useRef, useFresh, clock, toast } from './lib.js';
 import { Roundel, Cut, Icon, SeatArt, CardBack, CardFace, BlankFace, roleIcon } from './art.js';
-import { factText, OUT, no } from './words.js';
+import { factText, people, KEY, OUT, no } from './words.js';
 import { ROLES, CAMP_NAME, roleName } from '../core/roles.js';
-import { linesText, stepName } from '../core/lines.js';
+import { lineText, stepName } from '../core/lines.js';
 
 export const phaseName = g => (g.stage === 'deal' ? '发牌' : g.stage === 'link' ? '看情侣' : g.stage === 'over' ? '游戏结束' : `第 ${g.round} ${g.stage === 'night' ? '夜' : '天'}`);
 export const isDark = g => g.stage === 'night';
@@ -33,26 +33,34 @@ export function useHold(wait = 110) {
 }
 
 // ---------- 身份牌 ----------
-const Facts = ({ me }) => (me.facts.length ? html`<ul class="facts">${me.facts.map(f => html`<li>${factText(f)}</li>`)}</ul>` : null);
+// 最要紧的（同伴是谁、什么时候睁眼）写在牌的上面：按着牌的手会挡住下面
+const nameOf = g => s => (g.seats.find(x => x.s === s) || {}).name || '';
+function Facts({ g, top }) {
+  const list = g.me.facts.filter(f => KEY.includes(f.k) === !!top);
+  return list.length ? html`<ul class=${cls('facts', top && 'vital')}>${list.map(f => html`<li class=${cls(f.k, f.list && f.list.length > 2 && 'long')}>${factText(f, nameOf(g))}</li>`)}</ul>` : null;
+}
 const RoleText = ({ me }) => html`<p class="camp">${CAMP_NAME[ROLES[me.role].camp === me.camp ? ROLES[me.role].camp : me.camp]}</p><p class="tip">${ROLES[me.role].tip}</p>`;
 
-function HoldCard({ me, onSeen, roles }) {
+function HoldCard({ g, title, onSeen, roles }) {
+  const { me } = g;
   const [on, bind] = useHold();
   useEffect(() => { if (!on) return undefined; const t = setTimeout(onSeen, 250); return () => clearTimeout(t); }, [on]);
   const cards = roles || [me.role];
   return html`<div class="hold" role="button" tabindex="0" aria-label="按住查看身份" ...${bind}>
+    <div class="above" aria-live="polite">${on && !roles && me.facts.some(f => KEY.includes(f.k)) ? html`<${Facts} g=${g} top />` : html`<p class="caption">${title}</p>`}</div>
     <div class=${cls('cards', cards.length > 1 && 'two')}>${cards.map(r => html`<div class=${cls('card', on && 'open')}>
       <div class="face back"><${CardBack} /></div>
       <div class="face front">${on && (r ? html`<${CardFace} role=${r}>${roles ? html`<p class="tip">${ROLES[r].tip}</p>` : html`<${RoleText} me=${me} />`}</${CardFace}>` : html`<${BlankFace} />`)}</div>
     </div>`)}</div>
-    ${!roles && html`<div class="under" aria-live="polite">${on ? html`<${Facts} me=${me} />` : null}</div>`}
+    ${!roles && html`<div class="under" aria-live="polite">${on ? html`<${Facts} g=${g} />` : null}</div>`}
   </div>`;
 }
 
-export function Peek({ me, label = '按住看身份' }) {
+export function Peek({ g, label = '按住看身份' }) {
   const [on, bind] = useHold();
+  const { me } = g;
   return html`<button class="btn line peek" ...${bind}>${label}</button>
-    ${on && html`<div class="peek-over"><div class="card open flat"><div class="face front"><${CardFace} role=${me.role}><${RoleText} me=${me} /></${CardFace}></div></div><${Facts} me=${me} /><p class="hint">松开手就隐藏</p></div>`}`;
+    ${on && html`<div class="peek-over"><${Facts} g=${g} top /><div class="card open flat"><div class="face front"><${CardFace} role=${me.role}><${RoleText} me=${me} /></${CardFace}></div></div><${Facts} g=${g} /><p class="hint">松开手就隐藏</p></div>`}`;
 }
 
 // ---------- 座位 ----------
@@ -63,9 +71,12 @@ function Seat({ g, x, ask, picked, onPick, open }) {
   const looking = g.step && g.step.id === 'check' && g.step.seat === s;
   const tags = [];
   const mark = ask && ask.marks && ask.marks[s];
-  if (mark) tags.push([mark, mark === '狼人' || mark === '被袭击' ? 'bad' : '']);
-  if (ask && ask.live) for (const m in ask.live) if (ask.live[m].s === s) tags.push([`${m} 号${ask.live[m].set ? '确定' : '在选'}`, 'bad']);
-  if (ask && ask.mine === s) tags.push(['你已确定', 'bad']);
+  const mate = mark === '狼同伴' || (mark === '狼人' && !!ask.team);
+  // 谁选了他：先写我自己，再写同伴；几个同伴选了同一个人，合成一句
+  const by = set => Object.keys((ask && ask.live) || {}).filter(m => ask.live[m].s === s && ask.live[m].set === set);
+  if (ask && ask.mine === s) tags.push(['你选了', 'bad']);
+  for (const [set, text] of [[true, '选了'], [false, '想选']]) if (by(set).length) tags.push([`${by(set).join('、')} 号${text}`, 'bad']);
+  if (mark) tags.push([mark, mate || mark === '狼人' || mark === '被袭击' ? 'bad' : '']);
   if (x.shown) tags.push([x.shown === 'wolf' ? '狼人' : roleName(x.shown), ROLES[x.shown].camp === 'wolf' ? 'bad' : '']);
   if (!x.alive && !x.shown) tags.push([OUT[x.out.by], 'mute']);
   if (g.today.hush === s) tags.push(['禁言', 'gold']);
@@ -75,7 +86,7 @@ function Seat({ g, x, ask, picked, onPick, open }) {
   const voters = g.tally ? Object.keys(g.tally.votes).filter(v => g.tally.votes[v] === s) : [];
   const role = open && open.find(o => o.s === s);
   const label = `${s} 号 ${x.name}${x.alive ? '' : '，已出局'}${picked ? '，已选中' : ''}`;
-  return html`<button class=${cls('seat', !x.alive && 'dead', can && 'can', ask && ask.from && ask.from.length && !can && !noGrey(g) && 'cannot', picked && 'sel', (talking || looking) && 'talk', g.me && g.me.s === s && 'me', g.pk && g.pk.includes(s) && 'pk')}
+  return html`<button class=${cls('seat', !x.alive && 'dead', can && 'can', ask && ask.from && ask.from.length && !can && !noGrey(g) && 'cannot', picked && 'sel', (talking || looking) && 'talk', g.me && g.me.s === s && 'me', mate && !isPlain(g) && 'mate', g.pk && g.pk.includes(s) && 'pk')}
     disabled=${!can} aria-pressed=${can ? !!picked : null} aria-label=${label} onClick=${() => onPick(s)}>
     <span class="no"><${SeatArt} /><b>${s}</b></span>
     <span class="nm">${x.name}</span>
@@ -147,15 +158,19 @@ function named(b, pick) {
 }
 
 // 轮到自己时的问题和按钮
-function Prompt({ ask, pick, send, busy, ready = true, solo, plain }) {
+function Prompt({ g, ask, pick, send, busy, ready = true, plain }) {
   const need = Math.max(0, ...ask.btns.map(b => b.n || 0));
-  const hint = solo && ask.k === 'knife' && Object.keys(ask.live).length ? '用手势商量好，再选一个人。' : ask.hint;
+  // 选好了、正在等同伴：主按钮不再是“袭击他”。同伴选的是别人，就变成一键改成一样的
+  const mine = ask.k === 'knife' && ask.mine !== null && (!pick.length || pick[0] === ask.mine);
+  const settled = () => (ask.join ? html`<button class="btn" disabled=${busy} onClick=${() => send('ok', [ask.join])}>改成 ${no(ask.join)}</button>`
+    : html`<button class="btn" disabled=${!plain} onClick=${() => toast('想换人，就点别的号码')}>${ask.mine ? `已选 ${no(ask.mine)}` : '先选人'}</button>`);
   return html`<div class=${cls('prompt', plain && 'plain')} key=${`${ask.id}${ask.k}`}>
+    ${ask.team && html`<p class="team"><${Icon} id="wolf-head" /><span>${ask.team.text}：<b>${people(ask.team.list.map(s => ({ s })), ask.team.list.length > 2 ? undefined : nameOf(g))}</b></span></p>`}
     <h2>${ask.title}</h2>
     ${ask.show && !plain && html`<${Stamp} show=${ask.show} />`}
-    ${hint && html`<p class="hint">${hint}</p>`}
-    <div class="acts">${ask.btns.filter(b => !ask.quick || !b.n).map((b, i) => html`<button class=${cls('btn', (plain ? i > 0 : b.tone === 'mute') && 'line', b.tone === 'bad' && !plain && 'bad')} disabled=${busy || !ready || (!plain && !!b.n && b.n !== pick.length)}
-      onClick=${() => (b.n && b.n !== pick.length ? toast(need === 2 ? '先点两个人的号码' : '先点一个人的号码') : send(b.id, b.n ? pick : []))}>${b.n && pick.length < b.n ? (need === 2 ? '先选两个人' : '先选人') : named(b, pick)}</button>`)}</div>
+    ${ask.hint && html`<p class="hint">${ask.hint}</p>`}
+    <div class="acts">${ask.btns.filter(b => !ask.quick || !b.n).map((b, i) => (mine && b.id === 'ok' ? settled() : html`<button class=${cls('btn', (plain ? i > 0 : b.tone === 'mute') && 'line', b.tone === 'bad' && !plain && 'bad')} disabled=${busy || !ready || (!plain && !!b.n && b.n !== pick.length)}
+      onClick=${() => (b.n && b.n !== pick.length ? toast(need === 2 ? '先点两个人的号码' : '先点一个人的号码') : send(b.id, b.n ? pick : []))}>${b.n && pick.length < b.n ? (need === 2 ? '先选两个人' : '先选人') : named(b, pick)}</button>`))}</div>
   </div>`;
 }
 
@@ -173,6 +188,10 @@ export function Table({ g, now, act, day, solo, using, bar, children }) {
   useEffect(() => { setPick(marked()); setBusy(false); }, [key]);
   useEffect(() => { setPower(!!using); setPick(marked()); }, [using]);
   useEffect(() => { if (!g.power) setPower(false); }, [!!g.power]);
+  // 同伴已经确定了一个人，我还没点过：先替我标上，点一下“袭击”就和他一样。大家同时看手机时不标：没碰手机却亮了一个，旁边的人会奇怪
+  const auto = useRef(0);
+  const join = ask && ask.k === 'knife' && ask.mine === null && !isPlain(g) ? ask.join : 0;
+  useEffect(() => { if (join) setPick(p => (!p.length || p[0] === auto.current ? [join] : p)); auto.current = join; }, [key, join]);
 
   const send = async (btn, p) => {
     if (!ready()) return;
@@ -185,6 +204,7 @@ export function Table({ g, now, act, day, solo, using, bar, children }) {
     if (ask && ask.quick && !ready()) return;
     const n = Math.max(1, ...aim.btns.map(b => b.n || 0));
     const next = pick.includes(s) ? pick.filter(x => x !== s) : [...pick, s].slice(-n);
+    auto.current = 0;
     setPick(next);
     if (!power && ask && ask.live) act('sel', next, ask).catch(() => {});
     if (!power && ask && ask.quick) send(ask.btns[0].id, [s]);
@@ -199,8 +219,7 @@ export function Table({ g, now, act, day, solo, using, bar, children }) {
     const ok = seen === key;
     const cards = ask.hold === 'cards';
     return html`<main class="deal" key=${key}>
-      <p class="caption" aria-live="polite">${ask.title}</p>
-      <${HoldCard} me=${g.me} roles=${cards ? ask.cards : null} onSeen=${() => setSeen(key)} />
+      <${HoldCard} g=${g} title=${ask.title} roles=${cards ? ask.cards : null} onSeen=${() => setSeen(key)} />
       <p class="hint">${!cards && ok ? '记住了就点下面的按钮。' : ask.hint}</p>
       <div class="acts">${ask.btns.map(b => html`<button class="btn" disabled=${!ok || busy} onClick=${() => (b.off ? toast(b.off) : send(b.id, []))}>${b.text}</button>`)}</div>
       ${children}
@@ -210,7 +229,7 @@ export function Table({ g, now, act, day, solo, using, bar, children }) {
   const half = Math.ceil(g.n / 2);
   const seat = x => html`<${Seat} key=${x.s} g=${g} x=${x} ask=${aim} picked=${pick.includes(x.s)} onPick=${onPick} open=${ghost && g.ghost} />`;
   const talkTime = ['talk', 'pk', 'free'].includes(g.stage) && g.me && g.me.alive && !solo;
-  const said = linesText(g.say.lines);
+  const said = g.say.lines.map(k => html`<span>${lineText(k)}</span>`); // 一句一块：换行尽量换在两句中间
   return html`<main class=${cls('table', solo && 'solo')}>
     <div class=${cls('ring', g.n > 6 && 'many')}>
       <div class="side">${g.seats.slice(0, half).map(seat)}</div>
@@ -221,12 +240,12 @@ export function Table({ g, now, act, day, solo, using, bar, children }) {
       ${power && g.power ? html`<div class="prompt"><h2>${using ? `${no(using.s)}：` : ''}${boom ? (g.power.n ? '自爆，带走谁？' : '确定要自爆吗？') : '选一个人决斗'}</h2>
           <p class="hint">${boom ? '你会出局，今天不再投票，直接天黑。' : '大家会知道你是骑士。对方是狼人，他出局；不是，你出局。'}</p>
           <div class="acts"><button class="btn line" onClick=${cancel}>先不用</button><button class="btn bad" disabled=${pick.length !== g.power.n} onClick=${usePower}>${g.power.n && !pick.length ? '先选一个人' : boom ? (g.power.n ? `带走 ${no(pick[0])}` : '自爆') : `和 ${no(pick[0])}决斗`}</button></div></div>`
-        : ask ? html`<${Prompt} ask=${ask} pick=${pick} send=${send} busy=${busy} solo=${solo} plain=${isPlain(g)} />`
+        : ask ? html`<${Prompt} g=${g} ask=${ask} pick=${pick} send=${send} busy=${busy} plain=${isPlain(g)} />`
           : solo && children && g.stage !== 'night' ? null : html`<p class="idle">${idle(g, g.me)}</p>`}
       ${children}
     </div>
     ${g.me && !solo && html`<div class="foot">
-      <${Peek} me=${g.me} />
+      <${Peek} g=${g} />
       ${talkTime && html`<button class="btn line" onClick=${() => (g.power ? setPower(!power) : toast('你现在没有可以用的技能'))}>白天技能</button>`}
       ${g.ghost && html`<button class="btn line peek" ...${ghostHold}>按住看所有人</button>`}
     </div>`}

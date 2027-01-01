@@ -23,6 +23,7 @@ export const RULES = {
   open: false, // 出局时翻开身份
   witchSelf: 'first', // 女巫自救：first 只有第一夜；never 不能；always 随时
   n1kill: true, // 第一夜狼人能不能袭击
+  hiddenSees: true, // 隐狼知不知道谁是狼人（狼人始终不知道谁是隐狼）
   talk: 'turns', // turns 轮流发言；free 自由讨论
   talkSec: 90, // 每人发言秒数，0 = 不限时
   freeSec: 240, // 自由讨论秒数，0 = 不限时
@@ -83,12 +84,16 @@ const eff = (g, key) => swapped(g, g.night[key]);
 // 当晚能不能用技能：被梦魇恐惧、或者长老死后神职失去技能
 const feared = (g, s) => !!g.night && !!g.night.fear && eff(g, 'fear') === s;
 const cursed = (g, s) => g.mem.curse && ROLES[g.p[s].role].kind === 'god';
-// 今晚拿刀的狼：一起行动的狼人；如果他们都出局了，轮到隐狼和石像鬼
+// 还在场的、一起睁眼一起选人的狼人。隐狼和石像鬼独来独往，不算在里面
+const pack = g => alive(g).filter(s => isWolf(g.p[s]) && g.p[s].pack);
+// 今晚拿刀的狼：一起行动的狼人。他们都出局了，就轮到石像鬼，最后才是隐狼，在自己的回合里袭击
 function knifers(g) {
-  const w = alive(g).filter(s => isWolf(g.p[s]));
-  const pack = w.filter(s => g.p[s].pack);
-  return pack.length ? pack : w;
+  const w = pack(g);
+  return w.length ? w : [holder(g, 'gargoyle') || holder(g, 'hidden')].filter(Boolean);
 }
+// 只剩独来独往的狼时怎么说。隐狼和石像鬼都在的板子，石像鬼不知道隐狼还在不在，话不能说满
+const gone = g => `${onBoard(g, 'hidden') && onBoard(g, 'gargoyle') ? '一起行动的狼人' : '其他狼人'}都出局了`;
+const seatNames = a => a.map(s => `${s} 号`).join('、');
 const crossLovers = g => !!g.lovers && isWolf(g.p[g.lovers[0]]) !== isWolf(g.p[g.lovers[1]]);
 // 一狼一好人的情侣和丘比特是第三方；两个情侣都出局以后，丘比特回到好人阵营
 const thirdSet = g => (crossLovers(g) ? [...g.lovers, ...all(g).filter(s => g.p[s].role === 'cupid' && g.lovers.some(x => g.p[x].alive))] : []);
@@ -321,7 +326,7 @@ export function answer(g, seat, a, now) {
   if (!btn) fail('没有这个选项');
   if (btn.off) fail(btn.off);
   if ((btn.n || 0) !== pick.length) fail(btn.n ? `请先选 ${btn.n} 个人` : '这个选项不用选人');
-  const more = def.act(g, seat, it, a.btn, pick, b);
+  const more = def.act(g, seat, it, a.btn, pick, b, now);
   if (more !== it) {
     list.shift();
     if (more) list.unshift(...[].concat(more).map(x => (it.w ? { ...x, w: 1 } : x)));
@@ -344,10 +349,21 @@ const linger = (g, least) => least + int(g, 6000) + (int(g, 3) ? 0 : int(g, 9000
 const known = g => g.round === 1 && !onBoard(g, 'thief') && !onBoard(g, 'nightmare');
 // 给一个人看的问题。大家同时看手机的时候，按钮补到一样多，都有一行小字
 function question(g, s, it) {
-  const ask = ITEM[it.k].ask(g, s, it);
+  const ask = withTeam(g, s, it, ITEM[it.k].ask(g, s, it));
   if (isFast(g) && !ask.hint) ask.hint = (ask.from || []).length ? '点上面的号码选人。' : '看好了就点下面的按钮。';
   const lack = isFast(g) ? (it.w ? 3 : 2) - ask.btns.length : 0;
   return lack > 0 ? { ...ask, btns: [...ask.btns, ...['记住了', '下一步'].slice(0, lack).map((text, i) => ({ id: `more${i}`, text, tone: 'mute', ...(ask.btns.every(x => x.n) && { off: '这一步一定要选一个人' }) }))] } : ask;
+}
+// 狼人行动的时候写清楚同伴是谁，座位上也标出来。一部手机轮流用的时候，睁着眼的狼人都在看，就把他们都写上。
+// 大家同时看手机的时候只标座位，不多出一行字，免得旁边的人看出来
+const WOLFISH = ['knife', 'meet', 'nightmare', 'infect', 'charm'];
+function withTeam(g, s, it, ask) {
+  if (!g.p[s].pack || !(WOLFISH.includes(it.k) || it.why === 'knife')) return ask;
+  const team = pack(g);
+  const all = g.rules.solo && g.cur.id === 'wolves';
+  const list = all ? team : team.filter(x => x !== s);
+  if (team.length < 2) return ask;
+  return { ...ask, marks: Object.fromEntries(list.map(x => [x, all ? '狼人' : '狼同伴'])), ...(!isFast(g) && { team: { text: all ? '睁眼的狼人' : '你的狼同伴', list } }) };
 }
 // 凑数的问题：按钮的数量和真的一样（女巫那一步是三个）
 const filler = (g, s, it, title, hint) => ({
@@ -453,38 +469,56 @@ const ITEM = {
   },
   gargoyle: {
     ask: (g, s) => pick1('选一个人查看身份', others(g, s).filter(x => !g.mem.looked.includes(x)), '查看',
-      knifers(g).includes(s) ? '其他狼人都出局了，从今晚起由你袭击。' : '每个人只能查一次。', '今晚不用'),
+      knifers(g).includes(s) ? `${gone(g)}，查完由你来袭击。` : '每个人只能查一次。', '今晚不用'),
     act: (g, s, it, btn, pick) => {
       if (!pick[0]) return null;
       g.mem.looked.push(pick[0]);
       return learn(g, s, pick[0], 'role');
     },
   },
+  // 隐狼自己的回合：其他狼人还在的时候只是看一眼；他们都出局了，这一步就换成袭击（见 stepItems）
+  hidden: {
+    ask: (g, s, it) => {
+      const w = g.rules.hiddenSees === false ? [] : pack(g);
+      const first = knifers(g).includes(s); // 只有他一只狼，又不能在第一夜袭击
+      const title = first ? '第一夜不能袭击' : '今晚不用你动手';
+      if (isFast(g)) return { ...filler(g, s, it, title, first ? '从第二夜开始，由你来袭击。' : w.length ? `狼人是 ${seatNames(w)}，他们不知道你。` : '还有狼人在场。随便点一下就好。'), ...(w.length && { marks: marked(w, '狼人') }) };
+      return {
+        title, hint: first ? '从第二夜开始，由你来袭击。' : `${w.length ? '他们不知道你是隐狼。' : g.rules.hiddenSees === false ? '你和狼人互相不认识。' : '还有别的狼人在场。'}\n等其他狼人都出局，就轮到你袭击。`,
+        btns: OK, ...(w.length && { marks: marked(w, '狼人'), team: { text: '狼人是', list: w } }),
+      };
+    },
+    act: () => null,
+  },
   knife: {
     live: true,
     ask: (g, s) => {
-      const w = knifers(g);
       const items = g.cur.items;
-      const mates = w.filter(x => x !== s && items[x] && items[x][0] && items[x][0].k === 'knife');
       const live = {};
-      for (const m of mates) { const it = items[m][0]; live[m] = { s: it.set ? it.pick : it.sel || 0, set: !!it.set }; }
-      const mine = items[s][0];
-      const clash = mine.set && mates.some(m => live[m].set && live[m].s !== mine.pick);
+      for (const m of knifers(g)) { const it = m !== s && items[m] && items[m][0]; if (it && it.k === 'knife') live[m] = { s: it.set ? it.pick : it.sel || 0, set: !!it.set }; }
+      const me = items[s][0];
+      const mine = me.set ? me.pick : null;
+      const votes = Object.keys(live).filter(m => live[m].set).map(m => live[m].s);
+      const rest = [...new Set(votes.filter(x => x !== mine))]; // 同伴已经确定的、和我不一样的
+      const clash = mine !== null && rest.length > 0;
       return {
-        ...pick1('选一个人袭击', alive(g).filter(x => !(ROLES[g.p[x].role].noSelfKnife && w.includes(x))), '袭击他',
-          clash ? '你们选的不一样，请统一。' : mates.length ? (mine.set ? '等同伴确认。你也可以改选别人。' : '同伴选了谁，这里会实时显示。') : '', '今晚不袭击'),
-        live, mine: mine.set ? mine.pick : null, sel: mine.set ? mine.pick : mine.sel || 0,
+        ...pick1(clash ? '你们选的不一样' : mine === null ? '选一个人袭击' : mine ? `你选了 ${mine} 号` : '你选了今晚不袭击',
+          alive(g).filter(x => !(ROLES[g.p[x].role].noSelfKnife && knifers(g).includes(x))), '袭击他', knifeHint(g, s, live, mine, clash), '今晚不袭击'),
+        live, mine, join: rest.length === 1 ? rest[0] : 0, sel: mine !== null ? mine : me.sel || 0,
       };
     },
-    act: (g, s, it, btn, pick, b) => {
+    act: (g, s, it, btn, pick, b, now) => {
       it.set = true;
       it.pick = pick[0] || 0;
-      settleKnife(g, b, false);
+      settleKnife(g, b, false, now);
       return it; // settleKnife 会自己清理
     },
   },
   meet: {
-    ask: () => ({ title: '第一夜不能袭击，先认识同伴', btns: OK }),
+    ask: (g, s) => {
+      const mates = pack(g).filter(x => x !== s);
+      return { title: '第一夜不能袭击', hint: !mates.length ? '从第二夜开始，由你选人袭击。' : isFast(g) ? `狼同伴是 ${seatNames(mates)}。` : '先认识同伴，明晚再一起选人。', btns: OK };
+    },
     act: (g, s) => afterKnife(g, s),
     late: (g, s) => afterKnife(g, s),
   },
@@ -590,6 +624,23 @@ const ITEM = {
   },
 };
 
+const marked = (seats, text) => Object.fromEntries(seats.map(x => [x, text]));
+// 选人袭击的时候下面那行小字：同伴选了谁、选得不一样怎么办。大家同时看手机的时候只能有一行，同伴选了谁看座位
+function knifeHint(g, s, live, mine, clash) {
+  const mates = Object.keys(live).map(Number);
+  if (!g.p[s].pack) return `${gone(g)}，由你来袭击。`;
+  if (!mates.length) return all(g).some(x => x !== s && g.p[x].pack) ? '狼同伴都出局了，由你决定。' : '今晚由你决定。';
+  if (g.rules.solo) return '用手势商量好，点一次就算大家都同意。';
+  const late = !g.cur.until ? '选成一样的，才会继续。' : mates.length > 1 ? '时间到了还不一样，就按多数算。' : '时间到了还不一样，就随机挑一个。';
+  // 选得一样的同伴写在一起：3、5 号选了 6 号，8 号还没选
+  const does = m => (live[m].set ? (live[m].s ? `选了 ${live[m].s} 号` : '今晚不想袭击') : live[m].s ? `想选 ${live[m].s} 号` : '还没选');
+  const said = list => [...new Set(list.map(does))].map(x => `${list.filter(m => does(m) === x).join('、')} 号${x}`).join('，');
+  if (isFast(g)) return clash ? late : mine === null ? `同伴是 ${seatNames(mates)}，要选同一个人。` : '等同伴选。想换人，就点别的号码。';
+  if (clash) return `${said(mates.filter(m => live[m].set && live[m].s !== mine))}，你${mine ? `选了 ${mine} 号` : '不想袭击'}。\n${late}`;
+  if (mine === null) return `${said(mates)}。${mates.every(m => live[m].set && !live[m].s) ? '同意的话，也点“今晚不袭击”。' : '要选同一个人。'}`;
+  return `等 ${mates.filter(m => !live[m].set).join('、')} 号选。想换人，就点别的号码。`;
+}
+
 const IDLE = {
   fear: '你今晚被恐惧了，不能用技能',
   curse: '长老出局后，你失去了技能',
@@ -652,10 +703,11 @@ function link(g, s, pair) {
 }
 
 // 狼人选目标：都确认而且一致才算定下来；时间到了按多数，一样多就随机
-function settleKnife(g, b, force) {
+function settleKnife(g, b, force, now) {
   const team = Object.keys(b.items).map(Number).filter(s => b.items[s][0] && b.items[s][0].k === 'knife');
   const its = team.map(s => b.items[s][0]);
   let pick;
+  let split = false; // 没能选成一样的
   if (!force && Object.values(b.items).some(l => l.slice(1).some(it => it.k === 'knife'))) return;
   if (its.every(it => it.set) && new Set(its.map(it => it.pick)).size === 1) pick = its[0].pick;
   else if (force) {
@@ -666,9 +718,15 @@ function settleKnife(g, b, force) {
     }
     const top = Math.max(0, ...Object.values(n));
     pick = top ? +pickOne(g, Object.keys(n).filter(x => n[x] === top)) : 0;
-  } else return;
+    split = Object.keys(n).length > 1;
+  } else {
+    // 都确定了却不一样：至少再留 15 秒商量。同时看手机时不加，倒计时一变长全桌都看得到
+    if (its.every(it => it.set) && !b.split && !isFast(g)) { b.split = true; extend(g, b, now); }
+    return;
+  }
   g.night.knife = pick;
-  note(g, 'knife', { a: team, s: pick });
+  g.mem.hit = { r: g.round, s: pick, a: team };
+  note(g, 'knife', { a: team, s: pick, ...(split && { split }) });
   for (const s of team) {
     b.items[s].shift();
     const more = afterKnife(g, s);
@@ -684,13 +742,17 @@ function afterKnife(g, s) {
 }
 
 // ---------- 夜晚 ----------
-// 某个身份这一步要回答的问题；没有问题可答时返回 idle
+// 某个身份这一步要回答的问题，按先后排好。只剩石像鬼或者隐狼一只狼的时候，他在自己的回合里袭击
+function stepItems(g, id, s) {
+  const kill = g.round > 1 || g.rules.n1kill ? [{ k: 'knife', sel: 0 }] : [];
+  if (id === 'wolves') return g.night.fear && knifers(g).includes(eff(g, 'fear')) ? [{ k: 'idle', why: 'knife' }] : kill.length ? kill : [{ k: 'meet' }];
+  const last = !g.p[s].pack && knifers(g).includes(s) ? kill : [];
+  if (id === 'hidden') return last.length ? last : [{ k: 'hidden' }];
+  const it = stepItem(g, id, s);
+  return last.length && it.why === 'looked' ? last : [it, ...last];
+}
+// 没有问题可答时返回 idle
 function stepItem(g, id, s) {
-  if (id === 'wolves') {
-    if (g.night.fear && knifers(g).includes(eff(g, 'fear'))) return { k: 'idle', why: 'knife' };
-    if (g.round === 1 && !g.rules.n1kill) return { k: 'meet' };
-    return { k: 'knife', sel: 0 };
-  }
   if (feared(g, s)) return { k: 'idle', why: 'fear' };
   if (cursed(g, s)) return { k: 'idle', why: 'curse' };
   if (id === 'witch' && !g.mem.antidote && !g.mem.poison) return { k: 'idle', why: 'potion' };
@@ -699,8 +761,16 @@ function stepItem(g, id, s) {
   if (id === 'magician' && alive(g).filter(x => !g.mem.swaps.includes(x)).length < 2) return { k: 'idle', why: 'swaps' };
   return { k: id };
 }
-const stepOn = (g, id) => (id === 'wolves' || onBoard(g, id)) && !((id === 'demonhunter' || id === 'gravekeeper') && g.round < 2);
-const stepSeats = (g, id) => (id === 'wolves' ? knifers(g) : holder(g, id) ? [holder(g, id)] : []);
+const packCards = g => g.deck.filter(r => ROLES[r].camp === 'wolf' && !ROLES[r].lone).length;
+const stepOn = (g, id) => (id === 'wolves' ? packCards(g) > 0 || onBoard(g, 'wildchild') : onBoard(g, id)) && !((id === 'demonhunter' || id === 'gravekeeper') && g.round < 2);
+const stepSeats = (g, id) => (id === 'wolves' ? pack(g) : holder(g, id) ? [holder(g, id)] : []);
+// 叫狼人的时候说什么：有隐狼或者石像鬼，先请他们别睁眼；第一夜先认一下同伴
+function wolfCall(g) {
+  const stay = onBoard(g, 'hidden') ? (onBoard(g, 'gargoyle') ? 'stay_both' : 'stay_hidden') : onBoard(g, 'gargoyle') ? 'stay_gargoyle' : '';
+  const many = packCards(g) > 1;
+  const open = g.round > 1 ? 'open_wolves' : g.rules.n1kill ? (many ? 'first_wolves' : 'open_wolves') : many ? 'meet' : 'look_wolves';
+  return [stay, open].filter(Boolean);
+}
 
 // 夜里收集完以后，算出谁死了
 function resolveNight(g) {
@@ -866,13 +936,13 @@ const FN = {
   // 在场的人点得再快也等这么久，免得听停顿就听出谁不在了
   step(g, id) {
     const who = stepSeats(g, id);
-    const items = each(who, s => stepItem(g, id, s));
-    // 大家都知道这个身份在场，也能行动。被恐惧的不算：停得太短，梦魇就听出他是谁了
-    const sure = who.length && !who.some(s => items[s][0].k === 'idle') && (id === 'wolves' || known(g));
-    const open = id === 'wolves' && g.round === 1 && !g.rules.n1kill ? 'meet' : `open_${id}`;
+    const items = Object.fromEntries(who.map(s => [s, stepItems(g, id, s)]));
+    // 大家都知道这个身份在场，也能行动。被恐惧的不算：停得太短，梦魇就听出他是谁了。
+    // 有隐狼或者石像鬼的板子，一起行动的狼人可能已经全出局了，也不能让人听出来
+    const sure = who.length && !who.some(s => items[s][0].k === 'idle') && ((id === 'wolves' && !g.deck.some(r => ROLES[r].lone)) || known(g));
     const sec = g.rules.nightSec && g.rules.nightSec + (id === 'wolves' ? 15 : 0);
     front(g,
-      { t: 'ask', id, stage: 'night', say: [open], sec, fake: sure ? 600 : linger(g, 5000), items },
+      { t: 'ask', id, stage: 'night', say: id === 'wolves' ? wolfCall(g) : [`open_${id}`], sec, fake: sure ? 600 : linger(g, 5000), items },
       say([`close_${id}`], 1300, 'night'));
   },
 
@@ -881,7 +951,7 @@ const FN = {
     const items = {};
     const w = ids.includes('witch') ? 1 : 0;
     const two = ids.includes('magician') ? 1 : 0; // 魔术师要选两个人，别人也选两个
-    for (const id of ids) for (const s of stepSeats(g, id)) (items[s] = items[s] || []).push({ ...stepItem(g, id, s), w, two });
+    for (const id of ids) for (const s of stepSeats(g, id)) (items[s] = items[s] || []).push(...stepItems(g, id, s).map(it => ({ ...it, w, two })));
     for (const s of alive(g)) items[s] = [...(items[s] || [{ k: 'dummy', w, two }]), { k: 'spare', w, two }];
     // 只叫一个身份的那几步：他不在了，或者没东西可用，也装作在等他，免得天亮得太快被听出来
     const alone = ids.every(id => ['magician', 'nightmare', 'witch'].includes(id));
@@ -1118,16 +1188,21 @@ export function dayAct(g, s, kind, target, now) {
 function facts(g, s) {
   const p = g.p[s];
   const f = [];
-  const wolves = all(g).filter(x => x !== s && isWolf(g.p[x]));
   if (isWolf(p)) {
-    const solo = knifers(g).includes(s) && !p.pack;
-    if (p.pack || solo) {
-      const mates = wolves.filter(x => g.p[x].pack || (solo && knifers(g).includes(x)));
-      f.push({ k: 'mates', list: mates.map(x => ({ s: x, role: g.p[x].role })) });
-    } else if (p.role === 'hidden') f.push({ k: 'secret', list: wolves.filter(x => g.p[x].pack).map(x => ({ s: x })) });
-    if (solo) f.push({ k: 'solo' });
+    const mates = all(g).filter(x => x !== s && g.p[x].pack).map(x => ({ s: x, role: g.p[x].role, out: !g.p[x].alive }));
     if (p.infected) f.push({ k: 'infected' });
     if (p.role === 'wildchild') f.push({ k: 'wild' });
+    if (p.pack) {
+      // 有的狼人牌还在底牌里：盗贼一定会拿它，只是现在还没选
+      const later = g.stage === 'deal' && !!g.extra && g.extra.some(r => ROLES[r].camp === 'wolf' && !ROLES[r].lone);
+      f.push({ k: 'mates', list: mates, later });
+      const lone = ['hidden', 'gargoyle'].filter(r => onBoard(g, r));
+      if (lone.length) f.push({ k: 'unseen', list: lone });
+    } else if (p.role === 'hidden') f.push(g.rules.hiddenSees === false ? { k: 'apart' } : { k: 'secret', list: mates.map(x => ({ s: x.s, out: x.out })) });
+    if (p.alive && g.rules.pace !== 'fast') f.push({ k: 'wake', as: p.pack && p.role !== 'nightmare' ? 'wolves' : p.role });
+    if (!p.pack && knifers(g).includes(s)) f.push({ k: 'solo', gone: gone(g) });
+    const { hit } = g.mem;
+    if (hit && hit.a.includes(s)) f.push({ k: 'hit', r: hit.r, s: hit.s });
   }
   if (g.lovers && g.lovers.includes(s) && (g.stage !== 'deal' || p.role === 'cupid')) f.push({ k: 'lover', s: g.lovers.find(x => x !== s) });
   else if (g.lovers && p.role === 'cupid') f.push({ k: 'pair', s: g.lovers });

@@ -5,7 +5,7 @@
 //                                                       长轮询会返回一个函数，对方断开连接时调用它
 //   hub.tick()                                          每 0.2 秒调用一次
 //   hub.dump() / hub.load(json)                         存盘和恢复
-import { newGame, answer, dayAct, tick, skip, spot, pause, resume, view, checkDeck, GameError } from './engine.js';
+import { newGame, answer, dayAct, tick, skip, spot, pause, resume, view, checkDeck, GameError, RULES } from './engine.js';
 import { randomDeck } from './boards.js';
 import { firstConfig, configure } from './config.js';
 
@@ -321,6 +321,7 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
       if (!d || d.v !== 1) return;
       for (const r of d.rooms) {
         if (now() - r.active >= IDLE) continue;
+        r.rules = { ...RULES, ...r.rules }; // 旧版存的房间没有后来加的规则
         for (const c of r.claims) if (!c.who) c.who = (r.members.find(m => m.seat === c.seat) || {}).id; // 旧版存的申请只记了座位号
         rooms.set(r.code, r);
       }

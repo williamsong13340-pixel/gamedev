@@ -9,7 +9,7 @@ import { play, rng } from './bots.js';
 
 const N = +(process.env.GAMES || 12);
 const cases = [...BOARDS.map(b => ({ name: b.name, roles: b.roles, rules: b.rules || {}, n: 6 })), ...Object.entries(OTHER_COUNTS).map(([k, r]) => ({ name: `${k}人`, roles: r, rules: {}, n: +k }))];
-const someRules = (r, i) => ({ pace: i % 2 ? 'fast' : 'voice', win: i % 4 < 2 ? 'city' : 'edge', talk: i % 3 ? 'turns' : 'free', witchSelf: ['first', 'never', 'always'][i % 3], open: r() < 0.3, n1kill: r() < 0.8, parity: r() < 0.7, solo: r() < 0.3 });
+const someRules = (r, i) => ({ pace: i % 2 ? 'fast' : 'voice', win: i % 4 < 2 ? 'city' : 'edge', talk: i % 3 ? 'turns' : 'free', witchSelf: ['first', 'never', 'always'][i % 3], open: r() < 0.3, n1kill: r() < 0.8, parity: r() < 0.7, solo: r() < 0.3, hiddenSees: r() < 0.6 });
 
 test('每副板子的牌都合法', () => {
   for (const c of cases) assert.equal(checkDeck(c.roles, c.n), '', c.name);
@@ -71,18 +71,42 @@ test('看不到不该看的：偷偷交换两个陌生人的身份，我看到�
         if (!a || a === b || g.p[a].role === g.p[b].role) return;
         const packs = [a, b].some(x => g.p[x].camp === 'wolf');
         if (packs && (lone || (s && g.p[s].camp === 'wolf'))) return; // 狼人之间本来就有约定好的信息
-        const h = JSON.parse(JSON.stringify(g));
-        const swap = k => { [h.p[a][k], h.p[b][k]] = [h.p[b][k], h.p[a][k]]; };
-        ['role', 'first', 'camp', 'pack', 'born', 'infected', 'chosen'].forEach(swap);
-        if (h.lovers && s && !h.lovers.includes(s) && h.p[s].role !== 'cupid') h.lovers = null;
-        const plain = x => JSON.parse(JSON.stringify(x));
-        assert.deepEqual(plain(view(h, s)), plain(v), `${c.name} 座位 ${s}（${s ? ROLES[g.p[s].role].name : '旁观'}）能看出 ${a}、${b} 的身份`);
+        unseen(g, s, a, b, c.name);
         compared++;
       },
     } });
   }
   assert(compared > 500, `只比较了 ${compared} 次`);
 });
+
+test('互相不认识的狼：石像鬼、关掉“隐狼知道谁是狼人”的隐狼，看不出谁是狼人；狼人也看不出谁是他们', () => {
+  const did = { hidden: 0, gargoyle: 0, pack: 0 };
+  for (let i = 0; i < N * 30; i++) {
+    const r = rng(i + 5e6);
+    const roles = [...(i % 3 === 0 ? ['wolf', 'hidden', 'gargoyle'] : i % 3 === 1 ? ['wolf', 'wolfking', 'hidden'] : ['seed', 'gargoyle']), 'seer', 'witch', ...(i % 2 ? ['guard'] : ['hunter']), 'villager', 'villager', 'villager'];
+    play({ n: roles.length, roles, rules: { ...someRules(r, i), open: false, hiddenSees: false }, r, hooks: { step(g) {
+      if (g.over) return;
+      const live = g.order.filter(x => g.p[x].alive); const is = (x, k) => g.p[x].role === k; const lone = x => is(x, 'hidden') || is(x, 'gargoyle');
+      const known = s => new Set(view(g, s).me.facts.flatMap(f => (f.k === 'check' || f.k === 'role' ? [f.s] : [])));
+      for (const s of live.filter(x => lone(x) || g.p[x].pack)) {
+        if (r() > 0.25) continue;
+        const k = known(s); const pool = live.filter(x => x !== s && !k.has(x));
+        const a = pool.find(x => (lone(s) ? g.p[x].pack : lone(x))), b = pool.find(x => g.p[x].camp === 'good');
+        if (!a || !b) continue;
+        unseen(g, s, a, b, roles.join(' ')); did[lone(s) ? g.p[s].role : 'pack']++;
+      }
+    } } });
+  }
+  for (const k in did) assert(did[k] > 200, `${k} 只比较了 ${did[k]} 次`);
+});
+function unseen(g, s, a, b, name) {
+  const h = JSON.parse(JSON.stringify(g));
+  const swap = k => { [h.p[a][k], h.p[b][k]] = [h.p[b][k], h.p[a][k]]; };
+  ['role', 'first', 'camp', 'pack', 'born', 'infected', 'chosen'].forEach(swap);
+  if (h.lovers && s && !h.lovers.includes(s) && h.p[s].role !== 'cupid') h.lovers = null;
+  const plain = x => JSON.parse(JSON.stringify(x));
+  assert.deepEqual(plain(view(h, s)), plain(view(g, s)), `${name} 座位 ${s}（${s ? ROLES[g.p[s].role].name : '旁观'}）能看出 ${a}、${b} 的身份`);
+}
 
 test('随时暂停再继续：夜里总是先请大家闭眼，不露出任何人的画面，游戏照样打得完', () => {
   let nights = 0;

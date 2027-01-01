@@ -50,6 +50,7 @@ export function Rules({ rules: r, set, solo }) {
     ${flip('parity', '没有悬念时提前结束', '狼人不比好人少，而且好人没有能翻盘的技能，直接算狼人赢。')}
     ${flip('open', '出局时翻开身份')}
     ${flip('n1kill', '第一夜狼人可以袭击')}
+    ${flip('hiddenSees', '隐狼知道谁是狼人', '狼人不知道谁是隐狼。关掉以后，隐狼也不知道谁是狼人。')}
     ${!solo && flip('ghost', '出局的人可以看所有身份', '从下一夜开始。')}
   </div>`;
 }

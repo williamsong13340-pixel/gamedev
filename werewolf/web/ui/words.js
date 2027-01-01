@@ -2,13 +2,20 @@
 import { roleName } from '../core/roles.js';
 
 export const no = s => `${s} 号`;
-const list = a => a.map(no).join('、');
+const WAKE = { wolves: '法官叫“狼人”，你就睁眼。', nightmare: '法官叫“梦魇”和“狼人”，你都睁眼。', hidden: '法官叫“隐狼”你才睁眼，叫“狼人”别睁眼。', gargoyle: '法官叫“石像鬼”你才睁眼，叫“狼人”别睁眼。' };
+// 最要紧的几条：同伴是谁、情侣是谁、自己变了没有。写在牌的上面，手指按着也挡不住
+export const KEY = ['mates', 'secret', 'apart', 'unseen', 'infected', 'wild', 'solo', 'wake', 'lover', 'unlinked', 'pair'];
+export const people = (list, name = () => '') => list.map(x => `${no(x.s)}${name(x.s) ? ` ${name(x.s)}` : ''}`.replaceAll(' ', '\u00a0') + `${x.role && x.role !== 'wolf' ? `（${roleName(x.role)}）` : ''}${x.out ? '（已出局）' : ''}`).join('、');
 
-export function factText(f) {
+export function factText(f, name) {
   switch (f.k) {
-    case 'mates': return f.list.length ? `狼同伴：${f.list.map(x => `${no(x.s)}${x.role === 'wolf' ? '' : `（${roleName(x.role)}）`}`).join('、')}` : '现在没有和你一起行动的狼同伴。';
-    case 'secret': return f.list.length ? `狼人是 ${list(f.list.map(x => x.s))}。他们不知道你。` : '其他狼人都出局了。';
-    case 'solo': return '夜里轮到狼人时，由你来袭击。';
+    case 'mates': return `${f.list.length ? `你的狼同伴：${people(f.list, name)}` : f.later ? '' : '没有狼同伴和你一起行动。'}${f.later ? '盗贼选完牌，你会多一个狼同伴。' : ''}`;
+    case 'unseen': return `这局有${f.list.map(roleName).join('和')}，你不知道是谁。`;
+    case 'secret': return f.list.length ? `狼人是：${people(f.list, name)}` : '现在没有别的狼人。';
+    case 'apart': return '你和其他狼人互相不认识。';
+    case 'wake': return WAKE[f.as];
+    case 'solo': return `${f.gone}，由你来袭击。`;
+    case 'hit': return `第 ${f.r} 夜${f.s ? `袭击了 ${no(f.s)}。` : '没有袭击。'}`;
     case 'infected': return '你被感染了，现在是狼人。';
     case 'wild': return '你的榜样出局了，你现在是狼人。';
     case 'lover': return `你和 ${no(f.s)}是情侣，一个人出局，另一个人也会出局。`;
@@ -53,7 +60,7 @@ export function tell(e) {
     case 'fear': return `梦魇恐惧了 ${no(s)}`;
     case 'dream': return `摄梦人让 ${no(s)}梦游`;
     case 'guard': return `守卫守护了 ${no(s)}`;
-    case 'knife': return s ? `狼人袭击了 ${no(s)}` : '狼人没有袭击';
+    case 'knife': return `${e.split ? '狼人选得不一样，最后' : '狼人'}${s ? `袭击了 ${no(s)}` : '没有袭击'}`;
     case 'infect': return `种狼感染了 ${no(s)}`;
     case 'turned': return `${no(s)}变成了狼人`;
     case 'charm': return `狼美人魅惑了 ${no(s)}`;
