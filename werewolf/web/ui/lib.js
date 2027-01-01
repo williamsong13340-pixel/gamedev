@@ -57,13 +57,16 @@ export function Sheet({ title, onClose, children }) {
 }
 
 // 需要再问一次的操作
-export const Confirm = ({ title, text, yes, no = '取消', bad, onYes, onClose }) => { const ready = useFresh(title); return html`<${Sheet} title=${title} onClose=${onClose}>
-  ${text && html`<p class="lead">${text}</p>`}
-  <div class="row">
-    <button class="btn line" onClick=${() => ready() && onClose()}>${no}</button>
-    <button class=${cls('btn', bad && 'bad')} onClick=${() => { if (!ready()) return; onClose(); onYes(); }}>${yes}</button>
-  </div>
-</${Sheet}>`; };
+export function Confirm({ title, text, yes, no = '取消', bad, onYes, onClose }) {
+  const ready = useFresh(title, 250); // 刚弹出来的一瞬间不算：没人能这么快看完再点
+  return html`<${Sheet} title=${title} onClose=${onClose}>
+    ${text && html`<p class="lead">${text}</p>`}
+    <div class="row">
+      <button class="btn line" onClick=${() => ready() && onClose()}>${no}</button>
+      <button class=${cls('btn', bad && 'bad')} onClick=${() => { if (!ready()) return; onClose(); onYes(); }}>${yes}</button>
+    </div>
+  </${Sheet}>`;
+}
 
 export const Switch = ({ on, set, text, hint }) => html`<label class="switch">
   <span><b>${text}</b>${hint && html`<small>${hint}</small>`}</span>
