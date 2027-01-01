@@ -78,9 +78,14 @@ export function Solo({ g, touch, onAgain, onSetup }) {
   const list = waiting(g);
   const id = cur && cur.t === 'ask' ? cur.id : '';
   const quiet = g.paused || g.over;
-  const ready = useFresh(`${g.no}.${g.stage}.${!!g.paused}`);
+  const ready = useFresh(`${g.no}.${g.stage}.${!!g.paused}.${votes ? Object.keys(votes.v).length : ''}`);
   useEffect(() => { setUsing(null); setAsk(false); }, [g.no, g.stage]);
   useEffect(() => { if (g.paused) setOpen(''); }, [!!g.paused]); // 停过以后，先确认是谁拿着手机
+  useEffect(() => { // 用技能的时候本来就停着，上面那句管不到：来过电话、锁过屏，也要重新确认
+    const away = () => { if (document.visibilityState === 'hidden') setUsing(u => u && { ...u, got: false }); };
+    document.addEventListener('visibilitychange', away);
+    return () => document.removeEventListener('visibilitychange', away);
+  }, []);
 
   if (g.over && !cur) return html`<${Over} g=${view(g, 0)}><button class="btn" onClick=${onAgain}>再来一局</button><button class="btn line" onClick=${onSetup}>换身份</button></${Over}>`;
 
@@ -122,27 +127,28 @@ export function Solo({ g, touch, onAgain, onSetup }) {
     const all = Object.keys(cur.items).map(Number);
     const mine = votes && votes.no === g.no ? votes.v : null;
     const base = { ...view(g, 0), done: mine ? Object.keys(mine).map(Number) : [] };
-    if (!mine) return html`<${Table} g=${base} now=${now} solo><div class="prompt"><h2>一起用手指出要投的人</h2><p class="hint">${all.length < g.order.filter(s => g.p[s].alive).length ? `这次由 ${all.join('、')} 号投票。` : '指好以后别动，再开始记票。'}</p><div class="acts"><button class="btn" onClick=${() => setVotes({ no: g.no, v: {} })}>指好了，开始记票</button></div></div></${Table}>`;
+    if (!mine) return html`<${Table} g=${base} now=${now} solo><div class="prompt"><h2>一起用手指出要投的人</h2><p class="hint">${all.length < g.order.filter(s => g.p[s].alive).length ? `这次由 ${all.join('、')} 号投票${base.pk ? `，只能指 ${base.pk.join('、')} 号` : ''}。` : '指好以后别动，再开始记票。'}</p><div class="acts"><button class="btn" onClick=${() => setVotes({ no: g.no, v: {} })}>指好了，开始记票</button></div></div></${Table}>`;
     const next = all.find(s => !(s in mine));
     if (next) {
       const q = view(g, next).ask;
       const put = to => setVotes({ no: g.no, v: { ...mine, [next]: to } });
       const last = all[all.indexOf(next) - 1];
-      const back = () => { const v = { ...mine }; delete v[last]; setVotes({ no: g.no, v }); };
+      const back = () => { if (!ready()) return; const v = { ...mine }; delete v[last]; setVotes({ no: g.no, v }); };
       return html`<${Table} g=${{ ...base, step: { id: 'tick', seat: next }, ask: { ...q, id: `${q.id}.${next}`, k: 'tick', quick: true, title: `${no(next)}指着谁？`, hint: '点一下那个人的座位，马上记下一个。', btns: [{ id: 'ok', text: '投他', n: 1 }, { id: 'skip', text: `${no(next)}弃票`, tone: 'mute' }] } }} now=${now} solo
         act=${async (btn, pick) => put(btn === 'skip' ? 0 : pick[0])}><button class=${last ? 'btn text' : 'btn text gone'} disabled=${!last} onClick=${back}>记错了，重记 ${last} 号</button></${Table}>`;
     }
     const count = {};
     for (const s of all) count[mine[s]] = (count[mine[s]] || 0) + 1;
-    const send = () => { for (const s of all) answer(g, s, { id: g.no, btn: mine[s] ? 'ok' : 'skip', pick: mine[s] ? [mine[s]] : [] }, now()); setVotes(null); touch(); };
-    return html`<${Table} g=${{ ...base, tally: { votes: mine, count, best: [], r: g.round } }} now=${now} solo><div class="prompt"><h2>都记好了</h2><p class="hint">看一下桌面上的票数对不对。</p><div class="acts"><button class="btn line" onClick=${() => setVotes({ no: g.no, v: {} })}>重新记</button><button class="btn" onClick=${send}>没错</button></div></div></${Table}>`;
+    if (count[g.today.hex]) count[g.today.hex]++; // 被乌鸦诅咒的多算一票，和结果一样
+    const send = () => { if (!ready()) return; for (const s of all) answer(g, s, { id: g.no, btn: mine[s] ? 'ok' : 'skip', pick: mine[s] ? [mine[s]] : [] }, now()); setVotes(null); touch(); };
+    return html`<${Table} g=${{ ...base, tally: { votes: mine, count, best: [], r: g.round } }} now=${now} solo><div class="prompt"><h2>都记好了</h2><p class="hint">看一下桌面上的票数对不对。</p><div class="acts"><button class="btn line" onClick=${() => ready() && setVotes({ no: g.no, v: {} })}>重新记</button><button class="btn" onClick=${send}>没错</button></div></div></${Table}>`;
   }
 
   // 夜里：叫到谁，谁在手机上点。狼人一起决定，点一次就算大家都同意
   if (!quiet && g.stage === 'night' && list.length) {
     const seat = list[0];
     const act = async (btn, pick, q) => {
-      if (btn === 'sel') return;
+      if (btn === 'sel') { answer(g, seat, { id: g.no, btn, pick }, now()); return; } // 先记着：时间到了还没按“袭击”，就按选中的算
       const team = id === 'wolves' && ['knife', 'meet', 'idle'].includes(q.k) ? list.filter(s => cur.items[s][0].k === q.k) : [seat];
       const step = g.no;
       team.forEach((s, i) => { try { answer(g, s, { id: step, btn, pick }, now()); } catch (e) { if (!i) throw e; } });

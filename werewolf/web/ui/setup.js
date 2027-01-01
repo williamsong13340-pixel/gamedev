@@ -42,7 +42,7 @@ export function Rules({ rules: r, set, solo }) {
     ${!solo && pick('pace', '夜里怎么进行', [['voice', '闭眼听法官'], ['fast', '一起看手机']], r.pace === 'fast' ? '所有人同时操作，没有技能的人也有一道小题，不用闭眼，快很多。' : '法官一个一个叫，叫到谁谁睁眼看手机。')}
     ${pick('talk', '白天怎么说话', [['turns', '轮流发言'], ['free', '自由讨论']])}
     ${r.talk === 'turns' ? pick('talkSec', '每人发言多久', [[60, '1 分钟'], [90, '1 分半'], [120, '2 分钟'], [0, '不限时']]) : pick('freeSec', '讨论多久', [[180, min(180)], [240, min(240)], [360, min(360)], [0, '不限时']])}
-    ${pick('wordsSec', '遗言', [[0, '不要遗言'], [30, '30 秒'], [60, '1 分钟']], '第一夜出局的人和白天被投票出局的人有遗言。')}
+    ${pick('wordsSec', '遗言', [[0, '不要遗言'], [30, '30 秒'], [60, '1 分钟']], '第一夜出局的人、白天被投票出局的人，还有被他们带走的人，都有遗言。')}
     ${pick('nightSec', '夜里每一步多久', [[30, '30 秒'], [45, '45 秒'], [60, '1 分钟'], [0, '不限时']])}
     ${!solo && pick('voteSec', '投票多久', [[20, '20 秒'], [40, '40 秒'], [60, '1 分钟'], [0, '不限时']])}
     ${pick('witchSelf', '女巫能救自己吗', [['first', '只有第一夜'], ['never', '不能'], ['always', '一直可以']])}
@@ -61,7 +61,7 @@ export function Setup({ cfg, change, solo, onClose }) {
   const { n } = cfg;
   const item = (id, name, text, list) => html`<button class=${cls('board', cfg.board === id && 'on')} aria-pressed=${cfg.board === id} onClick=${() => { if (id === 'custom') setOwn(true); else change({ board: id, n }); }}>
     <b>${name}</b><span>${text}</span>${list && html`<${Deck} list=${list} />`}</button>`;
-  if (own) return html`<${Sheet} title=${`自己配 ${n} 个人的身份`} onClose=${() => setOwn(false)}><${Custom} n=${n} roles=${cfg.roles.length ? cfg.roles : boardRoles('classic', n)} save=${roles => { change({ board: 'custom', n, roles }); setOwn(false); }} /></${Sheet}>`;
+  if (own) return html`<${Sheet} title=${`自己配 ${n} 个人的身份`} onClose=${() => setOwn(false)}><${Custom} n=${n} roles=${cfg.roles.length ? cfg.roles : boardRoles('classic', n)} save=${roles => { change({ board: 'custom', n, roles }); onClose(); }} /></${Sheet}>`;
   return html`<${Sheet} title="身份和规则" onClose=${onClose}>
     <div class="tabs" role="tablist">${[['board', '身份'], ['rules', '规则']].map(([k, t]) => html`<button role="tab" aria-selected=${tab === k} onClick=${() => setTab(k)}>${t}</button>`)}</div>
     ${tab === 'rules' ? html`<${Rules} rules=${cfg.rules} set=${rules => change({ rules })} solo=${solo} />` : html`<div class="boards">

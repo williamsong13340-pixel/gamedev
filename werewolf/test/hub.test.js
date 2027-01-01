@@ -152,3 +152,35 @@ test('换板子、换人数：只收回上一副板子自带的规则，法官�
   let r = await set({ rules: { n1kill: false } }); r = await set({ board: 'king' }); assert.equal(r.n1kill, false); r = await set({ n: 7 }); assert.equal(r.n1kill, false); r = await set({ n: 6, board: 'classic', rules: { n1kill: true } });
   r = await set({ board: 'hunters' }); assert.equal(r.n1kill, false); r = await set({ board: 'openhunter' }); assert.equal(r.n1kill, true); assert.equal(r.open, true); r = await set({ board: 'random' }); assert.equal(r.open, false);
 });
+
+test('旁观的人换了浏览器：还能接着旁观，旧页面知道原因；只当法官的人也能先旁观再接手', async () => {
+  const w = world(); const m = await room(w, 7); await m.act(0, 'sit', { seat: 0 }); await m.act(6, 'sit', { seat: 1 }); await m.act(0, 'start');
+  const by = t => w.call('GET', '/api/poll', { r: m.r, t, v: -1 }); const watch = name => w.post('/api/join', { r: m.r, name, watch: true });
+  const a = await watch('小周'); const b = await watch('小周'); assert.equal(b.s, 200); const v = await by(b.t); assert.equal(v.room.me.seat, 0); assert.equal(v.room.members.length, 8); assert.equal((await by(a.t)).err, '你在别的地方打开了这个房间');
+  assert.equal((await watch('朋友2')).s, 400); w.go(40000); const c = await watch('阿明'); assert.equal(c.s, 200); assert.equal((await w.post('/api/do', { r: m.r, t: c.t, a: 'takeover' })).s, 200);
+});
+test('法官离开：由手机连着的人接手', async () => {
+  const w = world(); const m = await room(w); for (let i = 0; i < 4; i++) { w.go(4000); for (const k of [0, 2, 3]) await m.see(k); }
+  await m.act(0, 'leave'); assert.equal((await m.see(2)).room.host, true);
+});
+test('申请接回座位认的是人：中间换过座位也不会拿到别人的；那个人走了，申请也没了', async () => {
+  const w = world(); const m = await room(w); await m.act(0, 'start'); const by = t => w.call('GET', '/api/poll', { r: m.r, t, v: -1 });
+  const c = await w.post('/api/join', { r: m.r, name: '朋友1', seat: 2 }); await m.act(0, 'lobby'); await m.act(1, 'sit', { seat: 3, swap: (await m.see(2)).room.me.id });
+  const k = (await m.see(0)).room.claims; assert.equal(k[0].seat, 3); await m.act(0, 'claim', { id: k[0].id, ok: true });
+  const v = await by(c.t); assert.equal(v.room.me.name, '朋友1'); assert.equal(v.room.me.seat, 3); assert.equal((await m.see(2)).s, 200); assert.equal((await m.see(1)).err, '你的座位换到另一部手机上了');
+  await m.act(0, 'start'); const d = await w.post('/api/join', { r: m.r, name: '朋友4', seat: 5 }); await m.act(0, 'lobby'); await m.act(4, 'leave'); assert.equal((await m.see(0)).room.claims.length, 0); assert.match((await by(d.t)).err, /离开/);
+});
+test('申请没有结果的时候，说清楚为什么', async () => {
+  const w = world(); const m = await room(w); await m.act(0, 'start'); const why = async t => (await w.call('GET', '/api/poll', { r: m.r, t, v: -1 })).err; const ask = () => w.post('/api/join', { r: m.r, name: '朋友1', seat: 2 });
+  const a = await ask(); const b = await ask(); assert.match(await why(a.t), /另一部手机/); await m.act(0, 'claim', { id: (await m.see(0)).room.claims[0].id, ok: false }); assert.match(await why(b.t), /没有同意/);
+  const c = await ask(); await m.act(0, 'lobby'); await m.act(0, 'start'); assert.match(await why(c.t), /下一局/);
+});
+test('看结果的时候才来的人：按旁观看，不会变成走掉的那个人；下一局正常玩', async () => {
+  const w = world(); const m = await room(w); await m.act(0, 'start'); const { g } = w.hub.rooms.get(m.r); g.over = { win: 'good', why: 'wolves', seats: [5] }; g.stage = 'over'; g.cur = null;
+  assert.equal((await m.see(4)).game.me.s, 5); await m.act(4, 'leave'); m.T.push((await w.post('/api/join', { r: m.r, name: '小周' })).t);
+  const v = await m.see(6); assert.equal(v.room.me.seat, 5); assert.equal(v.game.me, undefined); w.go(1000); await m.act(0, 'start'); assert.equal((await m.see(6)).game.me.s, 5);
+});
+test('法官不坐座位、自己的手机同名在玩：法官不能再坐下，手机照样能换座位', async () => {
+  const w = world(); const m = await room(w, 1); await m.act(0, 'sit', { seat: 0 }); m.T.push((await w.post('/api/join', { r: m.r, name: '阿明' })).t);
+  assert.equal((await m.act(0, 'sit', { seat: 5 })).s, 400); assert.equal((await m.act(1, 'sit', { seat: 4 })).s, 200); await m.act(1, 'leave'); assert.equal((await m.act(0, 'sit', { seat: 5 })).s, 200);
+});

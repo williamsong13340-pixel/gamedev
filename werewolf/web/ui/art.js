@@ -99,7 +99,7 @@ export const Defs = () => {
 export const Edge = ({ class: c }) => html`<svg class=${cls('edge', c)} width="100%" height="30" aria-hidden="true"><rect width="100%" height="30" fill="url(#edge)" /></svg>`;
 
 // ---------- 身份牌 ----------
-const corner = once(() => petals(5, 5, 27, 9, { phase: Math.PI * 0.25 - TAU / 10, x: 14, y: 14, from: 1, to: 4 }) + petals(6, 2.4, 6.6, 3.4, { x: 14, y: 14 }));
+const corner = once(() => petals(5, 5, 27, 9, { phase: -TAU / 40, x: 14, y: 14, from: 1, to: 4 }) + petals(6, 2.4, 6.6, 3.4, { x: 14, y: 14 }));
 const W = 250;
 const H = 350;
 const frame = once(() => {
@@ -118,7 +118,7 @@ const backArt = once(() => {
   for (let r = 0; r < 9; r++) for (let c = 0; c < 6; c++) {
     const px = 35 + c * 36 + (r % 2 ? 18 : 0);
     const py = 35 + r * 35;
-    if (px > W - 30 || Math.hypot(px - x, py - y) < 92) continue;
+    if (px > W - 30 || Math.hypot(px - x, py - y) < 92 || (r % 8 === 0 && c % 5 === 0)) continue; // 四个角上有大花，不放小花
     small += petals(6, 2.6, 8, 4, { x: px, y: py });
   }
   return {

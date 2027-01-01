@@ -326,7 +326,8 @@ export function answer(g, seat, a, now) {
     list.shift();
     if (more) list.unshift(...[].concat(more).map(x => (it.w ? { ...x, w: 1 } : x)));
   }
-  if (more !== it ? more : it.k === 'knife' && Object.values(b.items).some(asksAfter)) extend(g, b, now);
+  // 同时看手机时，看结果不加时间：倒计时突然变长，全桌就知道刚点完的人会查人。结果在他的身份牌上也有
+  if (more !== it ? more && !(isFast(g) && more.k === 'told') : it.k === 'knife' && Object.values(b.items).some(asksAfter)) extend(g, b, now);
   run(g, now);
 }
 
@@ -362,11 +363,11 @@ const ITEM = {
     act: (g, s, it) => opening(g, s, it.at || 0),
     late: (g, s) => (ROLES[g.p[s].role].once && !g.p[s].chosen ? { k: g.p[s].role } : null),
   },
-  // 有人开局要选人时，其他人也点一下，免得被看出来谁多操作了一步
+  // 有人开局要选人时，其他人也点一下，免得被看出来谁多操作了一步。小字也只占一行，按钮的字也一样
   decoy: {
     ask: g => {
       const n = onBoard(g, 'cupid') ? 2 : 1;
-      return { title: n === 2 ? '随便点两个人' : '随便点一个人', hint: '这一步不影响游戏，只是让别人看不出谁有特殊身份。', from: all(g), btns: [{ id: 'ok', text: '点好了', n, tone: 'go' }] };
+      return { title: n === 2 ? '随便点两个人' : '随便点一个人', hint: '不影响游戏，只是让人看不出谁有技能。', from: all(g), btns: [{ id: 'ok', text: '就是他', n, tone: 'go' }] };
     },
     act: () => null,
   },
@@ -395,7 +396,7 @@ const ITEM = {
     late: (g, s) => { g.idol = pickOne(g, others(g, s)); g.p[s].chosen = 1; note(g, 'idol', { a: s, s: g.idol }); },
   },
   halfblood: {
-    ask: (g, s) => pick1('选一个人，他的阵营赢你就赢', others(g, s), '就是他', '你不会知道他的身份，他也不会知道你选了他。'),
+    ask: (g, s) => pick1('选一个人，他的阵营赢你就赢', others(g, s), '就是他', '你看不到他的身份，他也不会知道。'),
     act: (g, s, it, btn, pick) => { g.host = pick[0]; g.p[s].chosen = 1; note(g, 'host', { a: s, s: pick[0] }); },
     late: (g, s) => { g.host = pickOne(g, others(g, s)); g.p[s].chosen = 1; note(g, 'host', { a: s, s: g.host }); },
   },
@@ -542,7 +543,7 @@ const ITEM = {
     },
   },
   told: {
-    ask: (g, s, it) => ({ title: tellText(it), hint: isFast(g) ? '记住以后点下面的按钮。' : '', show: { s: it.s, res: it.res, role: it.role }, btns: OK }),
+    ask: (g, s, it) => ({ title: tellText(it), hint: isFast(g) ? '身份牌上也会记着。看好了点下面的按钮。' : '', show: { s: it.s, res: it.res, role: it.role }, btns: OK }),
     act: () => null,
   },
   demonhunter: {
@@ -573,7 +574,7 @@ const ITEM = {
     act: (g, s, it, btn, pick, b) => { b.shot = pick[0] || 0; },
   },
   dead: {
-    ask: (g, s, it) => ({ title: it.why || '你出局了', hint: '请保持安静，看完点知道了。', btns: OK }),
+    ask: (g, s, it) => ({ title: it.why || '你出局了', hint: `${g.mourn && g.rules.wordsSec ? '先别说话' : '请保持安静'}，看完点知道了。`, btns: OK }),
     act: () => null,
   },
   speak: {
@@ -585,7 +586,7 @@ const ITEM = {
     act: () => null,
   },
   vote: {
-    ask: (g, s, it) => ({ ...pick1('投票：选你认为是狼人的人', it.from.filter(x => x !== s), '投他', '', '弃票') }),
+    ask: (g, s, it) => pick1(g.pk ? '重新投票：选一个平票的人' : '投票：选你认为是狼人的人', it.from.filter(x => x !== s), '投他', g.pk ? `这次只能投 ${g.pk.join('、')} 号。` : '', '弃票'),
     act: (g, s, it, btn, pick) => { g.votes[s] = pick[0] || 0; },
     late: (g, s) => { g.votes[s] = 0; },
   },
@@ -746,12 +747,13 @@ function resolveNight(g) {
   return { dead, turned };
 }
 
-// 连带死亡：狼美人带走被魅惑的人、情侣殉情、摄梦人带走梦游的人
+// 连带死亡：狼美人带走被魅惑的人、情侣殉情、摄梦人带走梦游的人。恶灵骑士夜里只会殉情
 function spread(g, dead, asleep = 0) {
+  const safe = (x, why) => g.stage === 'night' && g.p[x].role === 'evilknight' && why !== 'love';
   for (let again = true; again;) {
     again = false;
     for (const s of Object.keys(dead).map(Number)) {
-      const add = (x, why) => { if (x && !dead[x] && g.p[x].alive && x !== s) { dead[x] = why; again = true; } };
+      const add = (x, why) => { if (x && !dead[x] && g.p[x].alive && x !== s && !safe(x, why)) { dead[x] = why; again = true; } };
       if (g.p[s].role === 'beauty' && dead[s] !== 'duel') add(g.mem.charm, 'charm');
       if (g.lovers && g.lovers.includes(s)) add(g.lovers.find(x => x !== s), 'love');
       if (asleep && g.p[s].role === 'dreamer') add(asleep, 'dream');
@@ -793,7 +795,9 @@ function verdict(g, final) {
   // 第三方情侣还在场时，狼人和好人都不能获胜
   if (third.length && g.lovers.every(s => g.p[s].alive)) return live.every(s => third.includes(s)) ? ['lovers', 'lovers'] : null;
   const blocks = live.filter(s => !isWolf(g.p[s]) && kindOf(g.p[s]) !== 'third' && !(g.p[s].role === 'halfblood' && campOf(g, s) === 'wolf'));
-  if (wolves.length || g.stage === 'dawn') {
+  // 第三方情侣昨晚才出局：刀落下的时候他们还在，狼人不能靠那一刀获胜
+  const late = third.length && g.night.dead.includes(g.lovers[0]);
+  if (wolves.length || (g.stage === 'dawn' && !late)) {
     if (!blocks.length && (wolves.length || !live.length || g.knifed)) return ['wolf', 'city'];
     if (g.rules.win === 'edge') {
       for (const kind of ['god', 'folk']) {
@@ -1003,6 +1007,7 @@ const FN = {
     const canAgain = !pk && alive(g).some(s => !best.includes(s) && !g.p[s].novote);
     if (!canAgain) { g.mem.exiled = 0; front(g, say([pk ? 'tie2' : 'tie0'], 1200, 'result'), call('nightfall')); return; }
     const sec = g.rules.talk === 'free' || g.rules.talkSec ? Math.min(g.rules.talkSec || 60, 60) : 0;
+    g.pk = best; // 再发言的时候，桌面上就标出是哪几个人
     front(g, say(['tie', 'pk'], 500, 'result'), ...best.filter(s => s !== g.today.hush).map(s => call('speak', { s, sec, stage: 'pk' })), call('vote', best));
   },
 

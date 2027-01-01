@@ -71,9 +71,9 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
         hostOn: t - (room.members.find(x => x.id === room.host) || { seen: 0 }).seen < AWAY,
         me: { id: m.id, name: m.name, seat: m.seat },
         members: room.members.map(x => ({ id: x.id, name: x.name, seat: x.seat, host: x.id === room.host, on: t - x.seen < OFF })),
-        claims: host ? room.claims.map(c => ({ id: c.id, name: c.name, seat: c.seat })) : [],
+        claims: host ? room.claims.map(c => ({ id: c.id, name: c.name, who: c.who, seat: (room.members.find(x => x.id === c.who) || { seat: 0 }).seat })) : [],
       },
-      game: room.g ? view(room.g, m.seat) : null,
+      game: room.g ? view(room.g, m.late === room.g.began ? 0 : m.seat) : null,
     };
   }
 
@@ -82,7 +82,12 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
     if (!room) no('找不到这个房间，可能已经关闭了', 404);
     return room;
   };
-  const who = (room, t) => room.members.find(m => m.token === t) || no((room.refused || []).includes(t) ? '法官没有同意，请重新扫码' : '你不在这个房间里', 403);
+  const who = (room, t) => room.members.find(m => m.token === t) || no(((room.left || []).find(x => x.t === t) || {}).why || '你不在这个房间里', 403);
+  const part = (room, t, why) => { room.left = [...(room.left || []).slice(-20), { t, why }]; }; // 这部手机为什么不在房间里了：它下次来问的时候告诉它
+  function drop(room, test, why) { // 不用再等的申请
+    for (const c of room.claims) if (test(c)) part(room, c.token, why);
+    room.claims = room.claims.filter(c => !test(c));
+  }
 
   function freeSeat(room) {
     for (let s = 1; s <= room.n; s++) if (!room.members.some(m => m.seat === s)) return s;
@@ -116,15 +121,18 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
       // 游戏进行中：只能申请接回某个座位，由法官同意
       const seat = +body.seat || 0;
       if (body.watch) {
-        if (room.members.some(m => m.name === name)) no('已经有人叫这个名字了，是你的话请点自己的座位');
-        const w = addMember(room, name, 0);
+        const old = room.members.find(m => m.name === name && (m.seat || m.id !== room.host)); // 只当法官的人换了浏览器，也先旁观，再接手
+        if (old && old.seat) no('已经有人叫这个名字了，是你的话请点自己的座位');
+        if (old) move(room, old, token(), '你在别的地方打开了这个房间');
+        const w = old || addMember(room, name, 0);
         bump(room);
         return { r: room.code, t: w.token };
       }
       if (!seat) { bump(room); return { busy: true, seats: room.members.filter(m => m.seat).map(m => ({ s: m.seat, name: m.name, on: now() - m.seen < OFF })) }; }
-      if (!room.members.some(m => m.seat === seat)) no('没有这个座位');
-      room.claims = room.claims.filter(c => c.seat !== seat).slice(-8);
-      const c = { id: room.next++, token: token(), name, seat, seen: now() };
+      const own = room.members.find(m => m.seat === seat) || no('没有这个座位');
+      drop(room, x => x.who === own.id, '有另一部手机也申请了这个座位，以那一部为准');
+      room.claims = room.claims.slice(-8);
+      const c = { id: room.next++, token: token(), name, who: own.id, seen: now() };
       room.claims.push(c);
       bump(room);
       return { r: room.code, t: c.token, claim: true };
@@ -133,17 +141,21 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
     const twin = room.members.find(m => m.name === name && (m.seat || m.id !== room.host)); // 电脑只当法官，主人用自己的手机玩：可以同名
     if (twin && twin.id === room.host && now() - twin.seen < OFF) no('法官也叫这个名字，请换一个');
     if (twin && !body.me) return { same: true, seat: twin.seat };
-    if (twin) {
-      twin.token = token();
-      twin.seen = now();
-      dismiss(twin, '你在别的地方打开了这个房间');
-    }
+    if (twin) move(room, twin, token(), '你在别的地方打开了这个房间');
     const m = twin || addMember(room, name, freeSeat(room));
+    if (!twin && room.g) m.late = room.g.began; // 大家还在看结果，这一局他没有玩
     bump(room);
     return { r: room.code, t: m.token };
   }
+  // 换一部手机接着用：原来那部会看到说明
+  function move(room, m, t, why) {
+    dismiss(room, m, why);
+    m.token = t;
+    m.seen = now();
+  }
   // 让某个人正在等的请求马上结束
-  function dismiss(m, err) {
+  function dismiss(room, m, err) {
+    part(room, m.token, err);
     const gone = waiters.filter(w => w.m === m);
     waiters = waiters.filter(w => w.m !== m);
     for (const w of gone) w.reply(403, { err });
@@ -173,6 +185,7 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
       if (!(s >= 0 && s <= room.n && Number.isInteger(s))) no('没有这个座位');
       const x = s && room.members.find(y => y.seat === s && y !== m);
       if (x && !(m.seat && +b.swap === x.id)) no('这个座位有人了');
+      if (s && room.members.some(y => y !== m && y.seat && y.name === m.name)) no('你已经用另一部手机坐下了'); // 只有不坐座位的法官可以和别人同名
       if (x) x.seat = m.seat; // 两个人换座位
       m.seat = s;
     },
@@ -185,8 +198,9 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
     leave(room, m) {
       if (room.g && !room.g.over && m.seat) no('游戏正在进行，先等这局结束');
       room.members = room.members.filter(x => x !== m);
+      drop(room, c => c.who === m.id, '这个座位的人已经离开了，请重新加入');
       if (!room.members.length) { rooms.delete(room.code); return; }
-      if (room.host === m.id) room.host = room.members[0].id;
+      if (room.host === m.id) room.host = (room.members.find(x => now() - x.seen < OFF) || room.members[0]).id; // 先找手机连着的人
     },
     takeover(room, m) {
       const h = room.members.find(x => x.id === room.host);
@@ -210,7 +224,7 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
       const roles = room.board === 'random' ? randomDeck(room.n, () => randomInt(1e9) / 1e9) : room.roles;
       const bad = checkDeck(roles, room.n);
       if (bad) no(bad);
-      room.claims = [];
+      drop(room, () => true, '下一局已经开始了，请重新选你的座位');
       room.g = newGame({ names: seats.map(x => x.name), roles, rules: room.rules, now: t });
     },
     kick(room, m, b) {
@@ -218,15 +232,16 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
       const x = room.members.find(y => y.id === +b.id);
       if (!x || x === m) return;
       room.members = room.members.filter(y => y !== x);
-      dismiss(x, '法官请你离开了座位，可以重新加入');
+      dismiss(room, x, '法官请你离开了座位，可以重新加入');
+      drop(room, c => c.who === x.id, '这个座位的人已经离开了，请重新加入');
     },
     claim(room, m, b) {
       const c = room.claims.find(x => x.id === +b.id);
       if (!c) return;
+      if (!b.ok) { drop(room, x => x === c, '法官没有同意，请重新扫码'); return; }
       room.claims = room.claims.filter(x => x !== c);
-      if (!b.ok) { room.refused = [...(room.refused || []).slice(-8), c.token]; return; }
-      const seat = room.members.find(x => x.seat === c.seat);
-      if (seat) { seat.token = c.token; seat.seen = now(); }
+      const own = room.members.find(x => x.id === c.who); // 认人，不认座位号：中间可能换过座位
+      if (own) move(room, own, c.token, '你的座位换到另一部手机上了');
     },
     skip(room, m, b, t) { if (b.at === undefined || b.at === spot(playing(room))) skip(playing(room), t); }, // 已经到下一步了就不跳
     pause(room, m, b, t) { pause(playing(room), t); },

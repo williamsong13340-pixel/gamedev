@@ -4,11 +4,12 @@ import { html, useEffect, useRef } from '../vendor/preact.js';
 export { html, render, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from '../vendor/preact.js';
 export const cls = (...a) => a.filter(Boolean).join(' ');
 
-// 本机存东西；有的环境不让存，就当没存过
+// 本机存东西；有的环境不让存，就先记在网页里，关掉网页才忘
+const kept = {};
 export const store = {
-  get(k, d) { try { const v = localStorage.getItem(`ww.${k}`); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem(`ww.${k}`, JSON.stringify(v)); } catch (e) { /* 存不了就算了 */ } },
-  del(k) { try { localStorage.removeItem(`ww.${k}`); } catch (e) { /* 同上 */ } },
+  get(k, d) { try { const v = k in kept ? kept[k] : localStorage.getItem(`ww.${k}`); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { const t = JSON.stringify(v); try { localStorage.setItem(`ww.${k}`, t); delete kept[k]; } catch (e) { kept[k] = t; } },
+  del(k) { delete kept[k]; try { localStorage.removeItem(`ww.${k}`); } catch (e) { /* 同上 */ } },
 };
 
 // 画面刚换的半秒里不接受点击，免得连点两下点到了下一步（比如查验结果一闪就没了）
@@ -56,13 +57,13 @@ export function Sheet({ title, onClose, children }) {
 }
 
 // 需要再问一次的操作
-export const Confirm = ({ title, text, yes, no = '取消', bad, onYes, onClose }) => html`<${Sheet} title=${title} onClose=${onClose}>
+export const Confirm = ({ title, text, yes, no = '取消', bad, onYes, onClose }) => { const ready = useFresh(title); return html`<${Sheet} title=${title} onClose=${onClose}>
   ${text && html`<p class="lead">${text}</p>`}
   <div class="row">
-    <button class="btn line" onClick=${onClose}>${no}</button>
-    <button class=${cls('btn', bad && 'bad')} onClick=${() => { onClose(); onYes(); }}>${yes}</button>
+    <button class="btn line" onClick=${() => ready() && onClose()}>${no}</button>
+    <button class=${cls('btn', bad && 'bad')} onClick=${() => { if (!ready()) return; onClose(); onYes(); }}>${yes}</button>
   </div>
-</${Sheet}>`;
+</${Sheet}>`; };
 
 export const Switch = ({ on, set, text, hint }) => html`<label class="switch">
   <span><b>${text}</b>${hint && html`<small>${hint}</small>`}</span>

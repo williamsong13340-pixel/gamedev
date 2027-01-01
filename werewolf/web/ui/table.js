@@ -9,6 +9,8 @@ export const phaseName = g => (g.stage === 'deal' ? '发牌' : g.stage === 'link
 export const isDark = g => g.stage === 'night';
 // 夜里大家同时看手机时，所有人的画面用一样的颜色，不用红色和大印章，旁边的人扫一眼看不出谁有技能
 const isPlain = g => g.stage === 'night' && g.rules.pace === 'fast';
+// 哪些号码不能点，发牌时也不变灰：只有野孩子和混血儿不能选自己，一灰就看出来了
+const noGrey = g => isPlain(g) || g.stage === 'deal';
 
 // ---------- 按住才显示，松手就藏起来 ----------
 export function useHold(wait = 110) {
@@ -73,7 +75,7 @@ function Seat({ g, x, ask, picked, onPick, open }) {
   const voters = g.tally ? Object.keys(g.tally.votes).filter(v => g.tally.votes[v] === s) : [];
   const role = open && open.find(o => o.s === s);
   const label = `${s} 号 ${x.name}${x.alive ? '' : '，已出局'}${picked ? '，已选中' : ''}`;
-  return html`<button class=${cls('seat', !x.alive && 'dead', can && 'can', ask && ask.from && ask.from.length && !can && !isPlain(g) && 'cannot', picked && 'sel', (talking || looking) && 'talk', g.me && g.me.s === s && 'me', g.pk && g.pk.includes(s) && 'pk')}
+  return html`<button class=${cls('seat', !x.alive && 'dead', can && 'can', ask && ask.from && ask.from.length && !can && !noGrey(g) && 'cannot', picked && 'sel', (talking || looking) && 'talk', g.me && g.me.s === s && 'me', g.pk && g.pk.includes(s) && 'pk')}
     disabled=${!can} aria-pressed=${can ? !!picked : null} aria-label=${label} onClick=${() => onPick(s)}>
     <span class="no"><${SeatArt} /><b>${s}</b></span>
     <span class="nm">${x.name}</span>
@@ -127,7 +129,7 @@ function idle(g, me) {
   if (st.id === 'words') return `听 ${no(st.seat)}的遗言。`;
   if (st.id === 'speak') return g.today.hush && me && g.today.hush === me.s ? '你今天被禁言，只能用手势。' : `听 ${no(st.seat)}发言。`;
   if (st.id === 'free') return '自由讨论，时间到了就投票。';
-  if (st.id === 'vote') return me && g.done && g.done.includes(me.s) ? '你投好了，等其他人。' : dead ? '你已经出局，不能投票。' : '等其他人投票。';
+  if (st.id === 'vote') return me && g.done && g.done.includes(me.s) ? '你投好了，等其他人。' : dead ? '你已经出局，不能投票。' : g.pk && me && g.pk.includes(me.s) ? '你平票了，这次由其他人投票。' : '等其他人投票。';
   if (st.id === 'recheck') return '等其他人看完身份。';
   return '';
 }
@@ -147,7 +149,7 @@ function named(b, pick) {
 // 轮到自己时的问题和按钮
 function Prompt({ ask, pick, send, busy, ready = true, solo, plain }) {
   const need = Math.max(0, ...ask.btns.map(b => b.n || 0));
-  const hint = solo && ask.k === 'knife' ? '用手势商量好，再选一个人。' : ask.hint;
+  const hint = solo && ask.k === 'knife' && Object.keys(ask.live).length ? '用手势商量好，再选一个人。' : ask.hint;
   return html`<div class=${cls('prompt', plain && 'plain')} key=${`${ask.id}${ask.k}`}>
     <h2>${ask.title}</h2>
     ${ask.show && !plain && html`<${Stamp} show=${ask.show} />`}
