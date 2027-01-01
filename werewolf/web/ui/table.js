@@ -163,7 +163,7 @@ function Prompt({ ask, pick, send, busy, ready = true, solo, plain }) {
 export function Table({ g, now, act, day, solo, using, bar, children }) {
   const ask = g.paused ? null : g.ask;
   const key = ask ? `${g.began}|${ask.id}|${ask.k}|${ask.hold ? ask.title : ''}|${solo && g.me ? g.me.s : ''}` : '';
-  const ready = useFresh(key);
+  const ready = useFresh(key, ask && ask.quick ? 300 : 450); // 记票要一个接一个地点，等短一点
   const marked = () => (ask && ask.sel ? [ask.sel] : []); // 狼人刚才选着谁：停过、刷新过也还标着
   const [pick, setPick] = useState(marked);
   const [busy, setBusy] = useState(false);

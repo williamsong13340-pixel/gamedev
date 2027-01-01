@@ -319,7 +319,11 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
     dump: () => ({ v: 1, t: last, rooms: [...rooms.values()] }),
     load(d) {
       if (!d || d.v !== 1) return;
-      for (const r of d.rooms) if (now() - r.active < IDLE) rooms.set(r.code, r);
+      for (const r of d.rooms) {
+        if (now() - r.active >= IDLE) continue;
+        for (const c of r.claims) if (!c.who) c.who = (r.members.find(m => m.seat === c.seat) || {}).id; // 旧版存的申请只记了座位号
+        rooms.set(r.code, r);
+      }
       last = d.t || 0;
     },
   };

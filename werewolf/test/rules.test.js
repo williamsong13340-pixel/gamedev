@@ -349,6 +349,11 @@ test('同时看手机：预言家最后几秒才查人，全桌的倒计时不�
     assert.equal(view(g, 6).step.until, end + more, pace); tick(g, g.cur.until); assert(view(g, 3).me.facts.some(f => f.k === 'check' && f.s === 1 && f.res === 'wolf'));
   }
 });
+test('同时看手机：只剩石像鬼一只狼，最后几秒才查人，看完结果照样有时间袭击', () => {
+  const t = night(table('wolf gargoyle seer villager villager villager villager', { pace: 'fast' }), { knife: 'skip' }); day(t, { 3: 1, 4: 1, 5: 1 }); go(t, {}, g => g.round === 2 && g.cur && g.cur.id === 'wave');
+  const { g } = t, end = g.step.until; let k = view(g, 2).ask; assert.equal(k.k, 'gargoyle'); answer(g, 2, { id: g.no, btn: 'ok', pick: [7] }, end - 3000); assert.equal(view(g, 2).ask.k, 'told'); assert.equal(g.step.until, end + 12000);
+  answer(g, 2, { id: g.no, btn: 'ok', pick: [] }, end - 500); k = view(g, 2).ask; assert.equal(k.k, 'knife'); answer(g, 2, { id: g.no, btn: 'ok', pick: [6] }, end + 4000); go(t, {}, g => g.stage !== 'night'); assert(!g.p[6].alive);
+});
 test('同时看手机：时间到了狼人还没统一，多出来的 15 秒里每部手机的按钮还是一样多', () => {
   const t = waveOpen(), { g } = t; answer(g, 2, { id: g.no, btn: 'ok', pick: [6] }, t.now); answer(g, 1, { id: g.no, btn: 'sel', pick: [6] }, t.now); assert.equal(tick(g, g.cur.until), true);
   assert.equal(view(g, 2).ask.k, 'charm'); eq([1, 2, 3, 4, 5, 6].map(s => view(g, s).ask?.btns.length), [2, 2, 2, 2, 2, 2]);

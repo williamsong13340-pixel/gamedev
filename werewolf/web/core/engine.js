@@ -326,8 +326,9 @@ export function answer(g, seat, a, now) {
     list.shift();
     if (more) list.unshift(...[].concat(more).map(x => (it.w ? { ...x, w: 1 } : x)));
   }
-  // 同时看手机时，看结果不加时间：倒计时突然变长，全桌就知道刚点完的人会查人。结果在他的身份牌上也有
-  if (more !== it ? more && !(isFast(g) && more.k === 'told') : it.k === 'knife' && Object.values(b.items).some(asksAfter)) extend(g, b, now);
+  // 同时看手机时，看结果不加时间：倒计时突然变长，全桌就知道刚点完的人会查人。结果在他的身份牌上也有。看完还要袭击的（只剩石像鬼一只狼）照样加
+  const glance = more && more.k === 'told' && isFast(g) && !list.some(x => x.k === 'knife');
+  if (more !== it ? more && !glance : it.k === 'knife' && Object.values(b.items).some(asksAfter)) extend(g, b, now);
   run(g, now);
 }
 

@@ -170,6 +170,11 @@ test('申请接回座位认的是人：中间换过座位也不会拿到别人�
   const v = await by(c.t); assert.equal(v.room.me.name, '朋友1'); assert.equal(v.room.me.seat, 3); assert.equal((await m.see(2)).s, 200); assert.equal((await m.see(1)).err, '你的座位换到另一部手机上了');
   await m.act(0, 'start'); const d = await w.post('/api/join', { r: m.r, name: '朋友4', seat: 5 }); await m.act(0, 'lobby'); await m.act(4, 'leave'); assert.equal((await m.see(0)).room.claims.length, 0); assert.match((await by(d.t)).err, /离开/);
 });
+test('旧版程序存下来的申请：更新以后法官还能同意', async () => {
+  const w = world(); const m = await room(w); await m.act(0, 'start'); const c = await w.post('/api/join', { r: m.r, name: '朋友3', seat: 4 });
+  const d = JSON.parse(JSON.stringify(w.hub.dump())); for (const r of d.rooms) for (const x of r.claims) { x.seat = 4; delete x.who; } w.hub.load(d);
+  const [k] = (await m.see(0)).room.claims; assert.equal(k.seat, 4); await m.act(0, 'claim', { id: k.id, ok: true }); const v = await w.call('GET', '/api/poll', { r: m.r, t: c.t, v: -1 }); assert.equal(v.room.me.seat, 4); assert.equal(v.game.me.s, 4);
+});
 test('申请没有结果的时候，说清楚为什么', async () => {
   const w = world(); const m = await room(w); await m.act(0, 'start'); const why = async t => (await w.call('GET', '/api/poll', { r: m.r, t, v: -1 })).err; const ask = () => w.post('/api/join', { r: m.r, name: '朋友1', seat: 2 });
   const a = await ask(); const b = await ask(); assert.match(await why(a.t), /另一部手机/); await m.act(0, 'claim', { id: (await m.see(0)).room.claims[0].id, ok: false }); assert.match(await why(b.t), /没有同意/);
