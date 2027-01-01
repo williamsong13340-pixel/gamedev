@@ -86,7 +86,7 @@ function Seat({ g, x, ask, picked, onPick, open }) {
   const voters = g.tally ? Object.keys(g.tally.votes).filter(v => g.tally.votes[v] === s) : [];
   const role = open && open.find(o => o.s === s);
   const label = `${s} 号 ${x.name}${x.alive ? '' : '，已出局'}${picked ? '，已选中' : ''}`;
-  return html`<button class=${cls('seat', !x.alive && 'dead', can && 'can', ask && ask.from && ask.from.length && !can && !noGrey(g) && 'cannot', picked && 'sel', (talking || looking) && 'talk', g.me && g.me.s === s && 'me', mate && !isPlain(g) && 'mate', g.pk && g.pk.includes(s) && 'pk')}
+  return html`<button class=${cls('seat', !x.alive && 'dead', can && 'can', ask && ask.from && ask.from.length && !can && !noGrey(g) && 'cannot', picked && 'sel', (talking || looking) && 'talk', g.me && g.me.s === s && 'me', mate && 'mate', g.pk && g.pk.includes(s) && 'pk')}
     disabled=${!can} aria-pressed=${can ? !!picked : null} aria-label=${label} onClick=${() => onPick(s)}>
     <span class="no"><${SeatArt} /><b>${s}</b></span>
     <span class="nm">${x.name}</span>
@@ -162,14 +162,15 @@ function Prompt({ g, ask, pick, send, busy, ready = true, plain }) {
   const need = Math.max(0, ...ask.btns.map(b => b.n || 0));
   // 选好了、正在等同伴：主按钮不再是“袭击他”。同伴选的是别人，就变成一键改成一样的
   const mine = ask.k === 'knife' && ask.mine !== null && (!pick.length || pick[0] === ask.mine);
-  const settled = () => (ask.join ? html`<button class="btn" disabled=${busy} onClick=${() => send('ok', [ask.join])}>改成 ${no(ask.join)}</button>`
-    : html`<button class="btn" disabled=${!plain} onClick=${() => toast('想换人，就点别的号码')}>${ask.mine ? `已选 ${no(ask.mine)}` : '先选人'}</button>`);
+  // 每种按钮都有自己的 key：连点两下的时候，app.js 才认得出第二下点到的是另一个按钮
+  const settled = () => (ask.join ? html`<button key="join" class="btn" disabled=${busy} onClick=${() => send('ok', [ask.join])}>改成 ${no(ask.join)}</button>`
+    : html`<button key="done" class="btn" disabled=${!plain} onClick=${() => toast(ask.mine ? '想换人，就点别的号码' : '先点一个人的号码')}>${ask.mine ? `已选 ${no(ask.mine)}` : '先选人'}</button>`);
   return html`<div class=${cls('prompt', plain && 'plain')} key=${`${ask.id}${ask.k}`}>
     ${ask.team && html`<p class="team"><${Icon} id="wolf-head" /><span>${ask.team.text}：<b>${people(ask.team.list.map(s => ({ s })), ask.team.list.length > 2 ? undefined : nameOf(g))}</b></span></p>`}
     <h2>${ask.title}</h2>
     ${ask.show && !plain && html`<${Stamp} show=${ask.show} />`}
     ${ask.hint && html`<p class="hint">${ask.hint}</p>`}
-    <div class="acts">${ask.btns.filter(b => !ask.quick || !b.n).map((b, i) => (mine && b.id === 'ok' ? settled() : html`<button class=${cls('btn', (plain ? i > 0 : b.tone === 'mute') && 'line', b.tone === 'bad' && !plain && 'bad')} disabled=${busy || !ready || (!plain && !!b.n && b.n !== pick.length)}
+    <div class="acts">${ask.btns.filter(b => !ask.quick || !b.n).map((b, i) => (mine && b.id === 'ok' ? settled() : html`<button key=${b.id} class=${cls('btn', (plain ? i > 0 : b.tone === 'mute') && 'line', b.tone === 'bad' && !plain && 'bad')} disabled=${busy || !ready || (!plain && !!b.n && b.n !== pick.length)}
       onClick=${() => (b.n && b.n !== pick.length ? toast(need === 2 ? '先点两个人的号码' : '先点一个人的号码') : send(b.id, b.n ? pick : []))}>${b.n && pick.length < b.n ? (need === 2 ? '先选两个人' : '先选人') : named(b, pick)}</button>`))}</div>
   </div>`;
 }
@@ -188,19 +189,19 @@ export function Table({ g, now, act, day, solo, using, bar, children }) {
   useEffect(() => { setPick(marked()); setBusy(false); }, [key]);
   useEffect(() => { setPower(!!using); setPick(marked()); }, [using]);
   useEffect(() => { if (!g.power) setPower(false); }, [!!g.power]);
-  // 我确定了谁，就标着谁；选了“今晚不袭击”，就谁也不标
-  const mine = ask && ask.k === 'knife' ? ask.mine : null;
-  useEffect(() => { if (mine !== null) setPick(mine ? [mine] : []); }, [mine]);
-  // 同伴已经确定了一个人，我还没点过：先替我标上，点一下“袭击”就和他一样。大家同时看手机时不标：没碰手机却亮了一个，旁边的人会奇怪
-  const auto = useRef(0);
-  const join = ask && ask.k === 'knife' && mine === null && !isPlain(g) ? ask.join : 0;
-  useEffect(() => { if (join) setPick(p => (!p.length || p[0] === auto.current ? [join] : p)); auto.current = join; }, [key, join]);
+  // 同伴已经确定了一个人，我还没点过：先替我标上，点一下“袭击”就和他一样；他改了主意，标着的也跟着改。自己点过的不动。
+  // 大家同时看手机时不标：没碰手机却亮了一个，旁边的人会奇怪
+  const knife = !!ask && ask.k === 'knife';
+  const auto = useRef(0); // 替我标上的号码
+  const join = knife && ask.mine === null && !isPlain(g) ? ask.join : 0;
+  useEffect(() => { setPick(p => { if (p.length && p[0] !== auto.current) return p; auto.current = join; return join ? [join] : []; }); }, [key, join]);
   // 同伴一改主意，按钮上的号码会跟着变：刚变的一瞬间不算，免得点下去的不是看到的那个
-  const calm = useFresh(!ask || ask.k !== 'knife' ? '' : mine !== null ? `改${ask.join}` : pick[0] && pick[0] === auto.current ? `标${pick[0]}` : '', 300);
+  const calm = useFresh(!knife ? '' : ask.mine !== null ? `改${ask.join}` : pick[0] && pick[0] === auto.current ? `标${pick[0]}` : '', 300);
 
   const send = async (btn, p) => {
     if (!ready() || !calm()) return;
     setBusy(true);
+    if (knife) { auto.current = 0; setPick(p); } // 确定了谁就标着谁；“今晚不袭击”就谁也不标
     try { await act(btn, p, ask); } catch (e) { toast(e.message); }
     setTimeout(() => setBusy(false), 350);
   };
@@ -208,7 +209,7 @@ export function Table({ g, now, act, day, solo, using, bar, children }) {
   const onPick = s => {
     if (ask && ask.quick && !ready()) return;
     const n = Math.max(1, ...aim.btns.map(b => b.n || 0));
-    const next = pick.includes(s) ? pick.filter(x => x !== s) : [...pick, s].slice(-n);
+    const next = pick.includes(s) && s !== auto.current ? pick.filter(x => x !== s) : [...pick, s].slice(-n); // 替我标上的那个，点一下算我选了他
     auto.current = 0;
     setPick(next);
     if (!power && ask && ask.live) act('sel', next, ask).catch(() => {});
@@ -232,7 +233,7 @@ export function Table({ g, now, act, day, solo, using, bar, children }) {
   }
 
   const half = Math.ceil(g.n / 2);
-  const seat = x => html`<${Seat} key=${x.s} g=${g} x=${x} ask=${aim} picked=${pick.includes(x.s)} onPick=${onPick} open=${ghost && g.ghost} />`;
+  const seat = x => html`<${Seat} key=${x.s} g=${g} x=${x} ask=${aim} picked=${pick.includes(x.s) && !(knife && isPlain(g) && ask.mine === x.s)} onPick=${onPick} open=${ghost && g.ghost} />`;
   const talkTime = ['talk', 'pk', 'free'].includes(g.stage) && g.me && g.me.alive && !solo;
   const said = g.say.lines.map(k => html`<span>${lineText(k)}</span>`); // 一句一块：换行尽量换在两句中间
   return html`<main class=${cls('table', solo && 'solo')}>

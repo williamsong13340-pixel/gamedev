@@ -415,14 +415,16 @@ const calls = (t, plan) => { night(t, plan); return t.said.filter(k => /^(stay|o
 test('两只狼：牌上和轮到他们的时候，都写着同伴是几号，座位上也标出来', () => {
   const t = table('wolf wolfking seer witch villager villager');
   eq([fact(t.g, 1, 'mates').list, fact(t.g, 2, 'mates').list], [[{ s: 2, role: 'wolfking', out: false }], [{ s: 1, role: 'wolf', out: false }]]);
-  assert.match(factText(fact(t.g, 1, 'mates'), s => `玩家${s}`).replaceAll('\u00a0', ' '), /^你的狼同伴：2 号 玩家2（狼王）$/);
+  assert.match(factText(fact(t.g, 1, 'mates'), s => `玩家${s}`).replaceAll('\u00a0', ' ').replaceAll('\u2060', ''), /^你的狼同伴：2 号 玩家2（狼王）$/);
   for (const s of [3, 4, 5, 6]) assert(!['mates', 'wake', 'unseen', 'secret'].some(k => fact(t.g, s, k)));
   step(t, 'wolves'); eq(t.g.say.lines, ['first_wolves']);
   for (const [s, m] of [[1, 2], [2, 1]]) { const { ask } = view(t.g, s); eq(ask.team, { text: '你的狼同伴', list: [m] }); eq(ask.marks, { [m]: '狼同伴' }); assert.match(ask.hint, new RegExp(`^${m} 号还没选。`)); }
   for (const s of [0, 3, 4, 5, 6]) assert.equal(view(t.g, s).ask, undefined);
-  // 大家同时看手机：不多出一行字，写在小字里，座位照样标
+  // 大家同时看手机：写在小字里，不多出一行，座位下面也不加字
   const f = table('wolf wolf seer witch villager villager', { pace: 'fast' }); step(f, 'wave'); const { ask } = view(f.g, 1);
-  assert(!ask.team); eq(ask.marks, { 2: '狼同伴' }); assert.match(ask.hint, /同伴是 2 号/); assert(!fact(f.g, 1, 'wake'));
+  assert(!ask.team && !ask.marks); assert.match(ask.hint, /^同伴是 2 号，/); assert(!fact(f.g, 1, 'wake'));
+  answer(f.g, 1, { id: f.g.no, btn: 'ok', pick: [5] }, f.now); assert.match(view(f.g, 1).ask.hint, /^等 2 号选。/);
+  const m = table('wolf nightmare seer witch guard villager', { pace: 'fast' }); step(m, 'wave'); assert.match(view(m.g, 2).ask.hint, /^同伴是 1 号。/); // 免得恐惧了自己的同伴
 });
 
 test('两只狼选得不一样：两边都看得到、一点就能改成一样；时间快到了再留 15 秒', () => {
@@ -438,6 +440,8 @@ test('两只狼选得不一样：两边都看得到、一点就能改成一样�
   const n = step(table('wolf wolf seer witch villager villager', { nightSec: 0 }), 'wolves'); answer(n.g, 1, { id: n.g.no, btn: 'skip' }, 0); answer(n.g, 2, { id: n.g.no, btn: 'ok', pick: [5] }, 0);
   assert.match(view(n.g, 1).ask.hint, /2 号选了 5 号，你不想袭击。\n选成一样的，才会继续。/); assert.match(view(n.g, 2).ask.hint, /1 号今晚不想袭击，你选了 5 号。/); eq([view(n.g, 1).ask.join, view(n.g, 2).ask.join], [5, 0]);
   tick(n.g, 1e9); assert.equal(n.g.cur.id, 'wolves');
+  // 选了“今晚不袭击”，等同伴的时候说法也要对
+  const w = step(table('wolf wolf seer witch villager villager'), 'wolves'); answer(w.g, 1, { id: w.g.no, btn: 'skip' }, w.now); assert.equal(view(w.g, 1).ask.hint, '等 2 号选。想袭击，就点一个号码。');
 });
 
 test('时间到了还不一样：两只狼随机挑一个，三只狼按多数；回顾里写明，狼人自己也知道袭击了谁', () => {
@@ -450,7 +454,7 @@ test('时间到了还不一样：两只狼随机挑一个，三只狼按多数�
   eq([...got].sort(), [5, 6]);
   const t = step(table('wolf wolf wolf seer witch hunter villager villager villager'), 'wolves'), { g } = t;
   answer(g, 1, { id: g.no, btn: 'ok', pick: [8] }, t.now); answer(g, 2, { id: g.no, btn: 'ok', pick: [9] }, t.now); answer(g, 3, { id: g.no, btn: 'ok', pick: [9] }, t.now);
-  assert.match(view(g, 1).ask.hint, /^2、3 号选了 9 号，你选了 8 号。\n时间到了还不一样，就按多数算。$/); assert.equal(view(g, 1).ask.join, 9); tick(g, g.cur.until); assert.equal(g.night.knife, 9);
+  assert.match(view(g, 1).ask.hint, /^2、3 号选了 9 号，你选了 8 号。\n时间到了就按多数算，一样多就随机挑一个。$/); assert.equal(view(g, 1).ask.join, 9); tick(g, g.cur.until); assert.equal(g.night.knife, 9);
 });
 
 test('隐狼：法官每一夜都先请他继续闭眼，再单独叫他；他认识狼人，狼人不认识他', () => {
@@ -489,6 +493,21 @@ test('独来独往的狼说法要准：从头到尾只有他一只狼、第一�
   for (const roles of ['wolf hidden gargoyle seer witch hunter villager villager villager', 'hidden seer witch hunter villager villager', 'gargoyle seer witch hunter villager villager']) { const { g } = table(roles); for (const s of g.order) for (const f of view(g, s).me.facts) assert(!/undefined|^$/.test(factText(f)), f.k); }
 });
 
+test('石像鬼查人查得慢，也有至少 15 秒选人袭击；一直不查也会问他；法官跳过就不问了', () => {
+  const start = () => step(table('gargoyle seer witch villager villager'), 'gargoyle'); const ans = (t, btn, pick = []) => answer(t.g, 1, { id: t.g.no, btn, pick }, t.now); const k = t => (view(t.g, 1).ask || {}).k;
+  let t = start(); t.now = t.g.cur.until - 2000; ans(t, 'skip'); assert.equal(k(t), 'knife'); assert.equal(t.g.step.until, t.now + 15000); ans(t, 'ok', [3]); assert.equal(t.g.night.knife, 3);
+  t = start(); t.now = t.g.cur.until - 2000; ans(t, 'ok', [2]); assert.equal(k(t), 'told'); t.now = t.g.cur.until - 1000; ans(t, 'ok'); assert.equal(k(t), 'knife'); assert.equal(t.g.step.until, t.now + 15000);
+  t = start(); ans(t, 'ok', [2]); t.now = t.g.cur.until; tick(t.g, t.now); assert.equal(k(t), 'knife'); assert.equal(t.g.step.until, t.now + 15000); // 一直在看结果
+  t = start(); t.now = t.g.cur.until; tick(t.g, t.now); assert.equal(k(t), 'knife'); t.now = t.g.cur.until; tick(t.g, t.now); assert.equal(k(t), undefined); assert.equal(t.g.night.knife, 0); // 一直没碰手机
+  t = start(); skip(t.g, t.now); assert.notEqual((t.g.cur || {}).id, 'gargoyle');
+});
+
+test('大家同时看手机：不用动手的狼人也写明随便点一下，按钮和别人一样', () => {
+  const at = (roles, rules) => step(table(roles, { pace: 'fast', ...rules }), 'wave').g; const like = (g, s) => { const { ask } = view(g, s), other = view(g, g.n).ask; eq([ask.btns.map(b => b.text), ask.from.length], [other.btns.map(b => b.text), other.from.length]); assert.match(ask.hint, /随便点一下就好。$/); assert(!ask.marks); return ask.hint; };
+  assert.equal(like(at('wolf hidden bear hunter knight villager'), 2), '狼人是 1 号。随便点一下就好。'); assert.match(like(at('wolf hidden bear hunter knight villager', { hiddenSees: false }), 2), /^还有狼人在场。/);
+  assert.match(like(at('hidden bear hunter knight villager', { n1kill: false }), 1), /^从第二夜开始/); assert.equal(like(at('wolf wolf bear hunter knight villager', { n1kill: false }), 1), '同伴是 2 号。随便点一下就好。');
+});
+
 test('第一夜不能袭击：几只狼先认识同伴；只有一只的时候不说“互相认识”；隐狼是唯一的狼也说得通', () => {
   let t = step(table('wolf wolf seer witch villager villager', { n1kill: false }), 'wolves'); eq(t.g.say.lines, ['meet']); eq(view(t.g, 1).ask.team.list, [2]);
   t = step(table('wolf hidden bear witch hunter villager', { n1kill: false }), 'wolves'); eq(t.g.say.lines, ['stay_hidden', 'look_wolves']); assert.match(view(t.g, 1).ask.hint, /从第二夜开始/);
@@ -506,6 +525,13 @@ test('新来的狼同伴：被感染的人、榜样出局的野孩子，和老�
 test('盗贼还没选完牌：狼人看到“还会多一个狼同伴”，选完就看到是谁', () => {
   const t = table('thief wolf seer witch hunter villager', {}, 'wolf guard'), { g } = t; eq([fact(g, 2, 'mates').list, fact(g, 2, 'mates').later], [[], true]); assert.match(factText(fact(g, 2, 'mates')), /^盗贼选完牌，你会多一个狼同伴。$/);
   answer(g, 1, { id: g.no, btn: 'ok' }, 0); answer(g, 1, { id: g.no, btn: 'c0' }, 0); eq([fact(g, 2, 'mates').list.map(x => x.s), fact(g, 2, 'mates').later], [[1], false]);
+});
+
+test('盗贼还没选完牌：隐狼和石像鬼的牌上不说“由你来袭击”，选完再按实际情况写', () => {
+  for (const [role, spare, solo] of [['hidden', 'wolf guard', false], ['gargoyle', 'wolf guard', false], ['hidden', 'gargoyle guard', false], ['gargoyle', 'hidden guard', true], ['hidden', 'guard bear', true]]) {
+    const t = table(`thief ${role} seer witch hunter villager`, {}, spare), { g } = t; if (/wolf|hidden|gargoyle/.test(spare)) assert(!fact(g, 2, 'solo'), `${role} ${spare}`);
+    answer(g, 1, { id: g.no, btn: 'ok' }, 0); answer(g, 1, { id: g.no, btn: 'c0' }, 0); assert.equal(!!fact(g, 2, 'solo'), solo, `${role} ${spare} 选完以后`);
+  }
 });
 
 test('一部手机：桌上的手机写着所有睁眼的狼人，点一次就算大家同意', () => {

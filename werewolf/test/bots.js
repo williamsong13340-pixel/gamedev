@@ -37,7 +37,7 @@ export function play({ n = 6, roles, rules, r, hooks = {}, g: given }) {
 
 export function randomAnswer(ask, r) {
   if (ask.k === 'knife' && r() < 0.3) return { btn: 'sel', pick: [ask.from[Math.floor(r() * ask.from.length)]] };
-  if (ask.k === 'knife' && Object.values(ask.live).some(x => x.set)) {
+  if (ask.k === 'knife' && Object.values(ask.live).some(x => x.set) && r() < 0.8) { // 有时候偏偏选得不一样
     const t = Object.values(ask.live).find(x => x.set).s;
     return t ? { btn: 'ok', pick: [t] } : { btn: 'skip', pick: [] };
   }

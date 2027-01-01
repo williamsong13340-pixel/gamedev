@@ -336,3 +336,9 @@ svg .ln { fill: none; stroke: var(--ink); stroke-linecap: round; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   :root { transition: none !important; }
 }
+
+/* 很矮的屏幕：夜里的问题和按钮排紧一点，不用往下滑 */
+@media (max-height: 600px) {
+  .panel { padding-block: 4px; gap: 6px; } .prompt { gap: 5px; } .prompt .acts { margin-top: 2px; }
+  .foot { padding: 2px 16px calc(6px + env(safe-area-inset-bottom)); } .prompt .btn, .foot .btn { min-height: 44px; }
+}

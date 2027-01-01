@@ -45,7 +45,7 @@ function sameLook(g) {
   const b = g.cur;
   if (!b || b.t !== 'ask' || g.stage !== 'night' || g.rules.pace !== 'fast') return;
   const n = {};
-  for (const s of g.order) if (g.p[s].alive) { const { ask } = view(g, s); assert(ask, `${s} 号没有东西可点`); assert(wide(ask.title) <= 13 && ask.hint && wide(ask.hint) <= 21.5, `会多出一行：${ask.title} / ${ask.hint}`); (n[ask.btns.length] = n[ask.btns.length] || []).push(`${s}:${ask.k}`); }
+  for (const s of g.order) if (g.p[s].alive) { const { ask } = view(g, s); assert(ask, `${s} 号没有东西可点`); assert(wide(ask.title) <= 13 && ask.hint && wide(ask.hint) <= 21.5 && !/\n/.test(ask.hint), `会多出一行：${ask.title} / ${ask.hint}`); assert(!ask.team && !(['knife', 'meet', 'hidden', 'idle', 'nightmare', 'infect', 'charm'].includes(ask.k) && ask.marks), `${s} 号的手机上多出了同伴的标记`); (n[ask.btns.length] = n[ask.btns.length] || []).push(`${s}:${ask.k}`); }
   assert(Object.keys(n).length < 2, `按钮数量不一样 ${JSON.stringify(n)}`);
   // 魔术师那一步要选两个号码，别人也得选两个
   if (Object.values(b.items).some(l => l[0] && l[0].two)) for (const s of g.order) if (g.p[s].alive && g.order.filter(x => x !== s && g.p[x].alive).length > 1) assert(view(g, s).ask.btns.some(x => x.n === 2), `${s} 号只要选一个人`);
@@ -77,6 +77,14 @@ test('看不到不该看的：偷偷交换两个陌生人的身份，我看到�
     } });
   }
   assert(compared > 500, `只比较了 ${compared} 次`);
+});
+
+test('大家同时看手机，狼人再多，小字也只有一行', () => {
+  let most = 0;
+  for (const roles of ['wolf wolf wolf hidden wildchild seer witch guard villager villager', 'seed wolf wolf wolfking seer witch hunter guard villager villager', 'seed wolf wolf hidden seer witch guard villager villager villager']) for (let i = 0; i < N * 6; i++) {
+    const r = rng(i + 6e6); play({ n: 10, roles: roles.split(' '), rules: { ...someRules(r, i), pace: 'fast' }, r, hooks: { step(g) { sane(g); if (g.stage === 'night') most = Math.max(most, g.order.filter(s => g.p[s].alive && g.p[s].pack).length); } } });
+  }
+  assert(most >= 5, `最多只有 ${most} 只狼一起行动`);
 });
 
 test('互相不认识的狼：石像鬼、关掉“隐狼知道谁是狼人”的隐狼，看不出谁是狼人；狼人也看不出谁是他们', () => {

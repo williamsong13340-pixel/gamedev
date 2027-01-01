@@ -95,7 +95,7 @@ function knifers(g) {
 const gone = g => (!all(g).some(s => g.p[s].pack) ? '没有狼人和你一起行动' : `${onBoard(g, 'hidden') && onBoard(g, 'gargoyle') ? '一起行动的狼人' : '其他狼人'}都出局了`);
 // 第一夜能不能袭击，看规则
 const canKill = g => g.round > 1 || g.rules.n1kill;
-const seatNames = a => a.map(s => `${s} 号`).join('、');
+const nos = a => `${a.join('、')} 号`; // 3、5 号
 const crossLovers = g => !!g.lovers && isWolf(g.p[g.lovers[0]]) !== isWolf(g.p[g.lovers[1]]);
 // 一狼一好人的情侣和丘比特是第三方；两个情侣都出局以后，丘比特回到好人阵营
 const thirdSet = g => (crossLovers(g) ? [...g.lovers, ...all(g).filter(s => g.p[s].role === 'cupid' && g.lovers.some(x => g.p[x].alive))] : []);
@@ -241,6 +241,13 @@ function expire(g, b, open, now) {
     settleKnife(g, b, true);
     if (!b.skipped && Object.values(b.items).some(asksAfter)) { extend(g, b, now); return true; }
   }
+  // 石像鬼还没查完，后面还要袭击：查人到此为止，先让他选袭击谁
+  const late = b.skipped ? [] : open.filter(s => b.items[s].slice(1).some(it => it.k === 'knife'));
+  if (late.length) {
+    for (const s of late) while (b.items[s][0].k !== 'knife') b.items[s].shift();
+    extend(g, b, now);
+    return true;
+  }
   for (const s of open) {
     let left = 20;
     while (b.items[s].length && left--) {
@@ -335,7 +342,8 @@ export function answer(g, seat, a, now) {
   }
   // 同时看手机时，看结果不加时间：倒计时突然变长，全桌就知道刚点完的人会查人。结果在他的身份牌上也有。看完还要袭击的（只剩石像鬼一只狼）照样加
   const glance = more && more.k === 'told' && isFast(g) && !list.some(x => x.k === 'knife');
-  if (more !== it ? more && !glance : it.k === 'knife' && Object.values(b.items).some(asksAfter)) extend(g, b, now);
+  const kill = more !== it && !!list[0] && list[0].k === 'knife'; // 石像鬼查完了，轮到他袭击
+  if (kill || (more !== it ? more && !glance : it.k === 'knife' && Object.values(b.items).some(asksAfter))) extend(g, b, now);
   run(g, now);
 }
 
@@ -357,15 +365,16 @@ function question(g, s, it) {
   return lack > 0 ? { ...ask, btns: [...ask.btns, ...['记住了', '下一步'].slice(0, lack).map((text, i) => ({ id: `more${i}`, text, tone: 'mute', ...(ask.btns.every(x => x.n) && { off: '这一步一定要选一个人' }) }))] } : ask;
 }
 // 狼人行动的时候写清楚同伴是谁，座位上也标出来。一部手机轮流用的时候，睁着眼的狼人都在看，就把他们都写上。
-// 大家同时看手机的时候只标座位，不多出一行字，免得旁边的人看出来
+// 大家同时看手机的时候，同伴写在那行小字里，不多出一行，座位下面也不加字，免得旁边的人看出来
 const WOLFISH = ['knife', 'meet', 'nightmare', 'infect', 'charm'];
 function withTeam(g, s, it, ask) {
   if (!g.p[s].pack || !(WOLFISH.includes(it.k) || it.why === 'knife')) return ask;
   const team = pack(g);
+  if (team.length < 2) return ask;
   const all = g.rules.solo && g.cur.id === 'wolves';
   const list = all ? team : team.filter(x => x !== s);
-  if (team.length < 2) return ask;
-  return { ...ask, marks: Object.fromEntries(list.map(x => [x, all ? '狼人' : '狼同伴'])), ...(!isFast(g) && { team: { text: all ? '睁眼的狼人' : '你的狼同伴', list } }) };
+  if (isFast(g)) return it.k === 'nightmare' ? { ...ask, hint: `同伴是 ${nos(list)}。不能连续两晚选同一人。` } : ask;
+  return { ...ask, marks: marked(list, all ? '狼人' : '狼同伴'), team: { text: all ? '睁眼的狼人' : '你的狼同伴', list } };
 }
 // 凑数的问题：按钮的数量和真的一样（女巫那一步是三个）
 const filler = (g, s, it, title, hint) => ({
@@ -484,9 +493,9 @@ const ITEM = {
       const w = g.rules.hiddenSees === false ? [] : pack(g);
       const first = knifers(g).includes(s); // 只有他一只狼，又不能在第一夜袭击
       const title = first ? '第一夜不能袭击' : '今晚不用你动手';
-      if (isFast(g)) return { ...filler(g, s, it, title, first ? '从第二夜开始，由你来袭击。' : w.length ? `狼人是 ${seatNames(w)}，他们不知道你。` : '还有狼人在场。随便点一下就好。'), ...(w.length && { marks: marked(w, '狼人') }) };
+      if (isFast(g)) return filler(g, s, it, title, `${first ? '从第二夜开始，由你来袭击。' : w.length ? `狼人是 ${nos(w)}。` : '还有狼人在场。'}随便点一下就好。`);
       return {
-        title, hint: first ? '从第二夜开始，由你来袭击。' : `${w.length ? '他们不知道你是隐狼。' : g.rules.hiddenSees === false ? '你和狼人互相不认识。' : '还有别的狼人在场。'}\n等其他狼人都出局，就轮到你袭击。`,
+        title, hint: first ? '从第二夜开始，由你来袭击。' : `${w.length ? '狼人不知道你是隐狼。' : g.rules.hiddenSees === false ? '你和狼人互相不认识。' : '还有别的狼人在场。'}\n等其他狼人都出局，就轮到你袭击。`,
         btns: OK, ...(w.length && { marks: marked(w, '狼人'), team: { text: '狼人是', list: w } }),
       };
     },
@@ -517,15 +526,17 @@ const ITEM = {
     },
   },
   meet: {
-    ask: (g, s) => {
+    ask: (g, s, it) => {
+      const title = '第一夜不能袭击';
       const mates = pack(g).filter(x => x !== s);
-      return { title: '第一夜不能袭击', hint: !mates.length ? '从第二夜开始，由你选人袭击。' : isFast(g) ? `狼同伴是 ${seatNames(mates)}。` : '先认识同伴，明晚再一起选人。', btns: OK };
+      if (isFast(g)) return filler(g, s, it, title, `${mates.length ? `同伴是 ${nos(mates)}。` : ''}随便点一下就好。`);
+      return { title, hint: mates.length ? '先认识同伴，明晚再一起选人。' : '从第二夜开始，由你选人袭击。', btns: OK };
     },
     act: (g, s) => afterKnife(g, s),
     late: (g, s) => afterKnife(g, s),
   },
   infect: {
-    ask: g => ({ title: `要感染 ${g.night.knife} 号吗？`, hint: '他不会死，会变成狼人。整局只能用一次。', btns: [{ id: 'yes', text: '感染他', tone: 'go' }, { id: 'no', text: '不用，直接袭击', tone: 'mute' }] }),
+    ask: g => ({ title: `要感染 ${g.night.knife} 号吗？`, hint: '他不会死，会变成狼人。整局只能用一次。', btns: [{ id: 'yes', text: '感染他', tone: 'go' }, { id: 'no', text: '直接袭击', tone: 'mute' }] }),
     act: (g, s, it, btn) => { if (btn === 'yes') { g.night.infect = true; g.mem.infected = true; note(g, 'infect', { a: s, s: g.night.knife }); } },
   },
   charm: {
@@ -633,14 +644,15 @@ function knifeHint(g, s, live, mine, clash) {
   if (!g.p[s].pack) return `${gone(g)}，由你来袭击。`;
   if (!mates.length) return all(g).some(x => x !== s && g.p[x].pack) ? '狼同伴都出局了，由你决定。' : '今晚由你决定。';
   if (g.rules.solo) return '用手势商量好，点一次就算大家都同意。';
-  const late = !g.cur.until ? '选成一样的，才会继续。' : mates.length > 1 ? '时间到了还不一样，就按多数算。' : '时间到了还不一样，就随机挑一个。';
+  const late = !g.cur.until ? '选成一样的，才会继续。' : mates.length > 1 ? '时间到了就按多数算，一样多就随机挑一个。' : '时间到了还不一样，就随机挑一个。';
   // 选得一样的同伴写在一起：3、5 号选了 6 号，8 号还没选
   const does = m => (live[m].set ? (live[m].s ? `选了 ${live[m].s} 号` : '今晚不想袭击') : live[m].s ? `想选 ${live[m].s} 号` : '还没选');
-  const said = list => [...new Set(list.map(does))].map(x => `${list.filter(m => does(m) === x).join('、')} 号${x}`).join('，');
-  if (isFast(g)) return clash ? late : mine === null ? `同伴是 ${seatNames(mates)}，要选同一个人。` : '等同伴选。想换人，就点别的号码。';
+  const said = list => [...new Set(list.map(does))].map(x => `${nos(list.filter(m => does(m) === x))}${x}`).join('，');
+  const wait = `等 ${nos(mates.filter(m => !live[m].set))}选。${mine ? '想换人，就点别的号码。' : '想袭击，就点一个号码。'}`;
+  if (isFast(g)) return clash ? late : mine === null ? `同伴是 ${nos(mates)}，要选同一个人。` : wait;
   if (clash) return `${said(mates.filter(m => live[m].set && live[m].s !== mine))}，你${mine ? `选了 ${mine} 号` : '不想袭击'}。\n${late}`;
   if (mine === null) return `${said(mates)}。${mates.every(m => live[m].set && !live[m].s) ? '同意的话，也点“今晚不袭击”。' : '要选同一个人。'}`;
-  return `等 ${mates.filter(m => !live[m].set).join('、')} 号选。想换人，就点别的号码。`;
+  return wait;
 }
 
 const IDLE = {
@@ -1206,7 +1218,8 @@ function facts(g, s) {
     const lone = ['hidden', 'gargoyle'].filter(r => r !== p.role && onBoard(g, r) && !all(g).some(x => g.p[x].shown === r));
     if (lone.length && (p.pack || (p.role === 'hidden' && g.rules.hiddenSees !== false))) f.push({ k: 'unseen', list: lone });
     if (p.alive && g.rules.pace !== 'fast') f.push({ k: 'wake', as: p.pack && p.role !== 'nightmare' ? 'wolves' : p.role });
-    if (!p.pack && knifers(g).includes(s)) f.push({ k: 'solo', gone: gone(g) });
+    const spare = g.stage === 'deal' && !!g.extra && g.extra.some(r => ROLES[r].camp === 'wolf'); // 盗贼还没选牌，他会变成狼人
+    if (!p.pack && !spare && knifers(g).includes(s)) f.push({ k: 'solo', gone: gone(g) });
     const { hit } = g.mem;
     if (hit && hit.a.includes(s)) f.push({ k: 'hit', r: hit.r, s: hit.s });
   }

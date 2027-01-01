@@ -5,7 +5,7 @@ export const no = s => `${s} 号`;
 const WAKE = { wolves: '法官叫“狼人”，你就睁眼。', nightmare: '法官叫“梦魇”和“狼人”，你都睁眼。', hidden: '法官叫“隐狼”你才睁眼，叫“狼人”别睁眼。', gargoyle: '法官叫“石像鬼”你才睁眼，叫“狼人”别睁眼。' };
 // 最要紧的几条：同伴是谁、情侣是谁、自己变了没有。写在牌的上面，手指按着也挡不住
 export const KEY = ['mates', 'secret', 'apart', 'unseen', 'infected', 'wild', 'solo', 'wake', 'lover', 'unlinked', 'pair'];
-export const people = (list, name = () => '') => list.map(x => `${no(x.s)}${name(x.s) ? ` ${name(x.s)}` : ''}`.replaceAll(' ', '\u00a0') + `${x.role && x.role !== 'wolf' ? `（${roleName(x.role)}）` : ''}${x.out ? '（已出局）' : ''}`).join('、');
+export const people = (list, name = () => '') => list.map(x => `${no(x.s)}${name(x.s) ? ` ${name(x.s)}` : ''}${x.role && x.role !== 'wolf' ? `（${roleName(x.role)}）` : ''}${x.out ? '（已出局）' : ''}`.replaceAll(' ', '\u00a0').replaceAll('（', '\u2060（')).join('、'); // 一个人的号码、名字、身份不拆成两行
 
 export function factText(f, name) {
   switch (f.k) {
