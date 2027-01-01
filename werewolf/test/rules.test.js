@@ -493,6 +493,12 @@ test('独来独往的狼说法要准：从头到尾只有他一只狼、第一�
   for (const roles of ['wolf hidden gargoyle seer witch hunter villager villager villager', 'hidden seer witch hunter villager villager', 'gargoyle seer witch hunter villager villager']) { const { g } = table(roles); for (const s of g.order) for (const f of view(g, s).me.facts) assert(!/undefined|^$/.test(factText(f)), f.k); }
 });
 
+test('两只狼同时改主意：先到的定下来，慢的那一下不会变成狼美人的魅惑', () => {
+  const t = step(table('wolf beauty seer witch guard villager'), 'wolves'), { g } = t; const tap = (s, k, pick) => answer(g, s, { id: g.no, k, btn: 'ok', pick: [pick] }, t.now);
+  tap(1, 'knife', 5); tap(2, 'knife', 6); tap(1, 'knife', 6); assert.equal(g.night.knife, 6); assert.equal(view(g, 2).ask.k, 'charm');
+  assert.throws(() => tap(2, 'knife', 5), /已经过去/); assert.equal(view(g, 2).ask.k, 'charm'); tap(2, 'charm', 3); assert.equal(g.night.charm, 3);
+});
+
 test('石像鬼查人查得慢，也有至少 15 秒选人袭击；一直不查也会问他；法官跳过就不问了', () => {
   const start = () => step(table('gargoyle seer witch villager villager'), 'gargoyle'); const ans = (t, btn, pick = []) => answer(t.g, 1, { id: t.g.no, btn, pick }, t.now); const k = t => (view(t.g, 1).ask || {}).k;
   let t = start(); t.now = t.g.cur.until - 2000; ans(t, 'skip'); assert.equal(k(t), 'knife'); assert.equal(t.g.step.until, t.now + 15000); ans(t, 'ok', [3]); assert.equal(t.g.night.knife, 3);

@@ -77,7 +77,7 @@ await Promise.all(players.map(async (t, i) => {
     if (!j.game) continue;
     if (j.game.over) over = j.game.over;
     else if (j.game.ask) {
-      const a = await post('/api/do', { r: game.r, t, a: 'ans', id: j.game.ask.id, ...randomAnswer(j.game.ask, random) });
+      const a = await post('/api/do', { r: game.r, t, a: 'ans', id: j.game.ask.id, k: j.game.ask.k, ...randomAnswer(j.game.ask, random) });
       if (a.status !== 200 && !/过去|不用你/.test(a.err)) ok('回答', false, JSON.stringify(a));
     } else if (i === 0 && j.game.say && random() < 0.6) await post('/api/do', { r: game.r, t, a: 'skip' });
   }

@@ -155,7 +155,7 @@ function RoomScreen({ id, leave, rejoin }) {
   useEffect(() => { if (room && !host) { store.del('voice.judge'); setVoice(v => ({ ...v, judge: true })); } }, [!!room, host]); // 以前当法官时关过声音，不影响下次接手
 
   if (!s || s.claim) return html`<main class="gate"><h1>${s ? '等法官同意' : '正在连接'}</h1><p class="hint">${s ? '请法官在手机上点“同意”。' : '如果一直连不上，请检查 WiFi。'}</p><button class="btn line" onClick=${leave}>回首页</button></main>`;
-  const act = (btn, pick, ask) => conn.current.do('ans', { id: ask.id, btn, pick });
+  const act = (btn, pick, ask) => conn.current.do('ans', { id: ask.id, k: ask.k, btn, pick });
   const needed = s => !g || g.over || (g.seats.find(x => x.s === s) || {}).alive || (g.step && g.step.seat === s); // 出局的人收起手机没关系
   const offline = room.members.filter(m => m.seat && !m.on && m.id !== room.me.id && needed(m.seat));
   const away = offline.map(m => m.name).join('、');

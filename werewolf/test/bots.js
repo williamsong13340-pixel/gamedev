@@ -20,7 +20,7 @@ export function play({ n = 6, roles, rules, r, hooks = {}, g: given }) {
       const ask = view(g, s).ask;
       if (!ask) throw new Error(`座位 ${s} 该行动却没有问题 ${g.stage}`);
       const a = hooks.choose ? hooks.choose(g, s, ask, r) : randomAnswer(ask, r);
-      if (a) { answer(g, s, { id: ask.id, ...a }, now); now += 50 + Math.floor(r() * 900); }
+      if (a) { answer(g, s, { id: ask.id, k: ask.k, ...a }, now); now += 50 + Math.floor(r() * 900); }
     }
     if (r() < 0.03) {
       for (const s of g.order) {

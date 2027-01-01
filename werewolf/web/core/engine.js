@@ -322,6 +322,7 @@ export function answer(g, seat, a, now) {
   const list = b.items[seat];
   if (!list || !list.length) fail('现在不用你操作');
   const it = list[0];
+  if (a.k && a.k !== it.k) fail('这一步已经过去了'); // 两只狼同时改主意：慢的那一下不能算到下一个问题上
   const def = ITEM[it.k];
   const ask = question(g, seat, it);
   const pick = Array.isArray(a.pick) ? a.pick.map(Number) : [];

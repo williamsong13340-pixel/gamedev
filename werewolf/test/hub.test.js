@@ -76,7 +76,7 @@ test('存盘再读回来，接着玩到结束', async () => {
   const r = rng(3); let over = null;
   for (let i = 0; i < 4000 && !over; i++) {
     if (i % 50 === 25) { const d = JSON.parse(JSON.stringify(w.hub.dump())); w.hub = createHub({ now: () => w.t }); w.hub.load(d); }
-    for (let s = 0; s < 6; s++) { const v = await m.see(s); if (v.game.over) { over = v.game.over; break; } if (v.game.ask) await m.act(s, 'ans', { id: v.game.ask.id, ...randomAnswer(v.game.ask, r) }); }
+    for (let s = 0; s < 6; s++) { const v = await m.see(s); if (v.game.over) { over = v.game.over; break; } if (v.game.ask) await m.act(s, 'ans', { id: v.game.ask.id, k: v.game.ask.k, ...randomAnswer(v.game.ask, r) }); }
     w.go(1000);
   }
   assert(over); assert.equal((await m.act(0, 'start')).s, 200); assert.equal((await m.see(1)).game.stage, 'deal');
