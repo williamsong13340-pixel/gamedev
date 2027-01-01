@@ -481,6 +481,14 @@ test('石像鬼：狼人都出局以后，在自己的回合里先查再袭击�
   day(t, { 4: 2, 5: 2, 6: 2 }); night(t, { knife: 8 }); eq(asked(t, 'knife').map(a => a.s), [3]); eq(out(t), [1, 2, 8, 9]);
 });
 
+test('独来独往的狼说法要准：从头到尾只有他一只狼、第一夜不能袭击、亮过身份的不再提醒', () => {
+  let t = step(table('gargoyle seer witch hunter villager villager'), 'gargoyle'); assert.equal(view(t.g, 1).ask.hint, '没有狼人和你一起行动，查完由你来袭击。');
+  t = step(table('gargoyle seer witch hunter villager villager', { n1kill: false }), 'gargoyle'); assert.equal(view(t.g, 1).ask.hint, '每个人只能查一次。'); night(t, { gargoyle: 2 }); eq(asked(t, 'knife'), []);
+  t = table('hidden gargoyle seer witch hunter villager villager'); eq(fact(t.g, 1, 'unseen').list, ['gargoyle']); assert(!fact(t.g, 1, 'secret') && !fact(t.g, 2, 'unseen')); step(t, 'hidden'); assert.match(view(t.g, 1).ask.hint, /^还有别的狼人在场。/);
+  t = table('wolf hidden gargoyle seer witch hunter villager villager villager', { open: true }); eq(fact(t.g, 1, 'unseen').list, ['hidden', 'gargoyle']); night(t); day(t, { 4: 2, 5: 2, 6: 2 }); eq(fact(t.g, 1, 'unseen').list, ['gargoyle']);
+  for (const roles of ['wolf hidden gargoyle seer witch hunter villager villager villager', 'hidden seer witch hunter villager villager', 'gargoyle seer witch hunter villager villager']) { const { g } = table(roles); for (const s of g.order) for (const f of view(g, s).me.facts) assert(!/undefined|^$/.test(factText(f)), f.k); }
+});
+
 test('第一夜不能袭击：几只狼先认识同伴；只有一只的时候不说“互相认识”；隐狼是唯一的狼也说得通', () => {
   let t = step(table('wolf wolf seer witch villager villager', { n1kill: false }), 'wolves'); eq(t.g.say.lines, ['meet']); eq(view(t.g, 1).ask.team.list, [2]);
   t = step(table('wolf hidden bear witch hunter villager', { n1kill: false }), 'wolves'); eq(t.g.say.lines, ['stay_hidden', 'look_wolves']); assert.match(view(t.g, 1).ask.hint, /从第二夜开始/);

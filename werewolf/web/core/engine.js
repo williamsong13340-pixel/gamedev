@@ -91,8 +91,10 @@ function knifers(g) {
   const w = pack(g);
   return w.length ? w : [holder(g, 'gargoyle') || holder(g, 'hidden')].filter(Boolean);
 }
-// 只剩独来独往的狼时怎么说。隐狼和石像鬼都在的板子，石像鬼不知道隐狼还在不在，话不能说满
-const gone = g => `${onBoard(g, 'hidden') && onBoard(g, 'gargoyle') ? '一起行动的狼人' : '其他狼人'}都出局了`;
+// 轮到独来独往的狼袭击时，说清楚为什么。隐狼和石像鬼都在的板子，石像鬼不知道隐狼还在不在，话不能说满
+const gone = g => (!all(g).some(s => g.p[s].pack) ? '没有狼人和你一起行动' : `${onBoard(g, 'hidden') && onBoard(g, 'gargoyle') ? '一起行动的狼人' : '其他狼人'}都出局了`);
+// 第一夜能不能袭击，看规则
+const canKill = g => g.round > 1 || g.rules.n1kill;
 const seatNames = a => a.map(s => `${s} 号`).join('、');
 const crossLovers = g => !!g.lovers && isWolf(g.p[g.lovers[0]]) !== isWolf(g.p[g.lovers[1]]);
 // 一狼一好人的情侣和丘比特是第三方；两个情侣都出局以后，丘比特回到好人阵营
@@ -469,7 +471,7 @@ const ITEM = {
   },
   gargoyle: {
     ask: (g, s) => pick1('选一个人查看身份', others(g, s).filter(x => !g.mem.looked.includes(x)), '查看',
-      knifers(g).includes(s) ? `${gone(g)}，查完由你来袭击。` : '每个人只能查一次。', '今晚不用'),
+      knifers(g).includes(s) && canKill(g) ? `${gone(g)}，查完由你来袭击。` : '每个人只能查一次。', '今晚不用'),
     act: (g, s, it, btn, pick) => {
       if (!pick[0]) return null;
       g.mem.looked.push(pick[0]);
@@ -744,7 +746,7 @@ function afterKnife(g, s) {
 // ---------- 夜晚 ----------
 // 某个身份这一步要回答的问题，按先后排好。只剩石像鬼或者隐狼一只狼的时候，他在自己的回合里袭击
 function stepItems(g, id, s) {
-  const kill = g.round > 1 || g.rules.n1kill ? [{ k: 'knife', sel: 0 }] : [];
+  const kill = canKill(g) ? [{ k: 'knife', sel: 0 }] : [];
   if (id === 'wolves') return g.night.fear && knifers(g).includes(eff(g, 'fear')) ? [{ k: 'idle', why: 'knife' }] : kill.length ? kill : [{ k: 'meet' }];
   const last = !g.p[s].pack && knifers(g).includes(s) ? kill : [];
   if (id === 'hidden') return last.length ? last : [{ k: 'hidden' }];
@@ -1196,9 +1198,13 @@ function facts(g, s) {
       // 有的狼人牌还在底牌里：盗贼一定会拿它，只是现在还没选
       const later = g.stage === 'deal' && !!g.extra && g.extra.some(r => ROLES[r].camp === 'wolf' && !ROLES[r].lone);
       f.push({ k: 'mates', list: mates, later });
-      const lone = ['hidden', 'gargoyle'].filter(r => onBoard(g, r));
-      if (lone.length) f.push({ k: 'unseen', list: lone });
-    } else if (p.role === 'hidden') f.push(g.rules.hiddenSees === false ? { k: 'apart' } : { k: 'secret', list: mates.map(x => ({ s: x.s, out: x.out })) });
+    } else if (p.role === 'hidden') {
+      if (g.rules.hiddenSees === false) f.push({ k: 'apart' });
+      else if (mates.length) f.push({ k: 'secret', list: mates.map(x => ({ s: x.s, out: x.out })) });
+    }
+    // 还有自己不认识的狼，提醒一句。已经亮过身份的不用说
+    const lone = ['hidden', 'gargoyle'].filter(r => r !== p.role && onBoard(g, r) && !all(g).some(x => g.p[x].shown === r));
+    if (lone.length && (p.pack || (p.role === 'hidden' && g.rules.hiddenSees !== false))) f.push({ k: 'unseen', list: lone });
     if (p.alive && g.rules.pace !== 'fast') f.push({ k: 'wake', as: p.pack && p.role !== 'nightmare' ? 'wolves' : p.role });
     if (!p.pack && knifers(g).includes(s)) f.push({ k: 'solo', gone: gone(g) });
     const { hit } = g.mem;

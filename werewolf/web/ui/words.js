@@ -11,7 +11,7 @@ export function factText(f, name) {
   switch (f.k) {
     case 'mates': return `${f.list.length ? `你的狼同伴：${people(f.list, name)}` : f.later ? '' : '没有狼同伴和你一起行动。'}${f.later ? '盗贼选完牌，你会多一个狼同伴。' : ''}`;
     case 'unseen': return `这局有${f.list.map(roleName).join('和')}，你不知道是谁。`;
-    case 'secret': return f.list.length ? `狼人是：${people(f.list, name)}` : '现在没有别的狼人。';
+    case 'secret': return `狼人是：${people(f.list, name)}`;
     case 'apart': return '你和其他狼人互相不认识。';
     case 'wake': return WAKE[f.as];
     case 'solo': return `${f.gone}，由你来袭击。`;
