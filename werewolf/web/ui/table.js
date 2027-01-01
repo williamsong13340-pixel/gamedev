@@ -195,11 +195,12 @@ export function Table({ g, now, act, day, solo, using, bar, children }) {
   const auto = useRef(0); // 替我标上的号码
   const join = knife && ask.mine === null && !isPlain(g) ? ask.join : 0;
   useEffect(() => { setPick(p => { if (p.length && p[0] !== auto.current) return p; auto.current = join; return join ? [join] : []; }); }, [key, join]);
-  // 同伴一改主意，按钮上的号码会跟着变：刚变的一瞬间不算，免得点下去的不是看到的那个
-  const calm = useFresh(!knife ? '' : ask.mine !== null ? `改${ask.join}` : pick[0] && pick[0] === auto.current ? `标${pick[0]}` : '', 300);
+  // 替我标上的号码、“改成 X 号”都跟着同伴变：刚变的一瞬间不算，免得点下去的不是看到的那个。自己点的号码不用等
+  const calm = useFresh(knife ? ask.join : 0, 300);
+  const follows = () => knife && (ask.mine !== null ? !pick.length || pick[0] === ask.mine : !!pick[0] && pick[0] === auto.current);
 
   const send = async (btn, p) => {
-    if (!ready() || !calm()) return;
+    if (!ready() || (btn === 'ok' && follows() && !calm())) return;
     setBusy(true);
     if (knife) { auto.current = 0; setPick(p); } // 确定了谁就标着谁；“今晚不袭击”就谁也不标
     try { await act(btn, p, ask); } catch (e) { toast(e.message); }

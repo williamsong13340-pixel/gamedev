@@ -337,8 +337,11 @@ svg .ln { fill: none; stroke: var(--ink); stroke-linecap: round; }
   :root { transition: none !important; }
 }
 
-/* 很矮的屏幕：夜里的问题和按钮排紧一点，不用往下滑 */
+/* 很矮的屏幕：夜里的问题和按钮排紧一点，不用往下滑；还是放不下，按钮就贴在屏幕底边 */
 @media (max-height: 600px) {
-  .panel { padding-block: 4px; gap: 6px; } .prompt { gap: 5px; } .prompt .acts { margin-top: 2px; }
+  .panel { padding-block: 4px; gap: 6px; } .prompt { gap: 5px; }
+  .prompt .acts, .many ~ .panel .acts { position: sticky; bottom: 0; z-index: 2; margin: -6px -16px -4px; padding: 8px 16px 4px; background: linear-gradient(transparent, var(--ground) 8px); }
   .foot { padding: 2px 16px calc(6px + env(safe-area-inset-bottom)); } .prompt .btn, .foot .btn { min-height: 44px; }
 }
+/* 很窄的屏幕：小字再小一点，按钮两边的空也小一点，少折一行 */
+@media (max-width: 340px) { .prompt .hint { font-size: 14px; } .prompt.plain .hint { font-size: 13px; } .prompt .btn { padding-inline: 8px; } }
