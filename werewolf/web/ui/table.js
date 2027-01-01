@@ -75,7 +75,7 @@ function Seat({ g, x, ask, picked, onPick, open }) {
   // 谁选了他：先写我自己，再写同伴；几个同伴选了同一个人，合成一句
   const by = set => Object.keys((ask && ask.live) || {}).filter(m => ask.live[m].s === s && ask.live[m].set === set);
   if (ask && ask.mine === s) tags.push(['你选了', 'bad']);
-  for (const [set, text] of [[true, '选了'], [false, '想选']]) if (by(set).length) tags.push([`${by(set).join('、')} 号${text}`, 'bad']);
+  for (const [set, text] of [[true, '选了'], [false, '想选']]) if (by(set).length) tags.push([`${by(set).length > 2 ? `${by(set).length} 人` : `${by(set).join('、')} 号`}${text}`, 'bad']);
   if (mark) tags.push([mark, mate || mark === '狼人' || mark === '被袭击' ? 'bad' : '']);
   if (x.shown) tags.push([x.shown === 'wolf' ? '狼人' : roleName(x.shown), ROLES[x.shown].camp === 'wolf' ? 'bad' : '']);
   if (!x.alive && !x.shown) tags.push([OUT[x.out.by], 'mute']);
