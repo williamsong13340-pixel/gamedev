@@ -71,7 +71,7 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
         hostOn: t - (room.members.find(x => x.id === room.host) || { seen: 0 }).seen < AWAY,
         me: { id: m.id, name: m.name, seat: m.seat },
         members: room.members.map(x => ({ id: x.id, name: x.name, seat: x.seat, host: x.id === room.host, on: t - x.seen < OFF })),
-        claims: host ? room.claims.map(c => ({ id: c.id, name: c.name, seat: c.seat })) : [],
+        claims: host ? room.claims.map(c => ({ id: c.id, name: c.name, seat: c.seat, on: room.members.some(x => x.seat === c.seat && t - x.seen < OFF) })) : [], // on：那个座位的手机还连着
       },
       game: room.g ? view(room.g, m.seat) : null,
     };

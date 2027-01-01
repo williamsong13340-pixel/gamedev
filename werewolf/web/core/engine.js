@@ -329,9 +329,12 @@ const pick1 = (title, from, ok, hint, skipText) => ({
   btns: [{ id: 'ok', text: ok, n: 1, tone: 'go' }, ...(skipText ? [{ id: 'skip', text: skipText, tone: 'mute' }] : [])],
 });
 const isFast = g => g.rules.pace === 'fast' && g.stage === 'night';
-// 给一个人看的问题。大家同时看手机的时候，按钮补到一样多
+// 被叫到的身份没人操作时，法官装作在等他：大多几秒，偶尔更久，这样等得久也说明不了什么
+const linger = (g, least) => least + int(g, 6000) + (int(g, 3) ? 0 : int(g, 9000));
+// 给一个人看的问题。大家同时看手机的时候，按钮补到一样多，都有一行小字
 function question(g, s, it) {
   const ask = ITEM[it.k].ask(g, s, it);
+  if (isFast(g) && !ask.hint) ask.hint = (ask.from || []).length ? '点上面的号码选人。' : '看好了就点下面的按钮。';
   const lack = isFast(g) ? (it.w ? 3 : 2) - ask.btns.length : 0;
   return lack > 0 ? { ...ask, btns: [...ask.btns, ...['记住了', '下一步'].slice(0, lack).map((text, i) => ({ id: `more${i}`, text, tone: 'mute', ...(ask.btns.every(x => x.n) && { off: '这一步一定要选一个人' }) }))] } : ask;
 }
@@ -397,7 +400,10 @@ const ITEM = {
 
   // ----- 夜里 -----
   idle: {
-    ask: (g, s, it) => (isFast(g) ? filler(g, s, it, IDLE[it.why], '随便点一下，别让旁边的人看出来。') : { title: IDLE[it.why], btns: OK }),
+    ask: (g, s, it) => {
+      const more = it.why === 'knife' ? '梦魇恐惧了自己人。' : '';
+      return isFast(g) ? filler(g, s, it, IDLE[it.why], more ? `${more}随便点一下就好。` : '随便点一下，别让旁边的人看出来。') : { title: IDLE[it.why], hint: more, btns: OK };
+    },
     act: (g, s, it) => (it.why === 'knife' ? afterKnife(g, s) : null),
   },
   // 大家同时看手机的时候，没有技能的人也有一道题；操作完的人接着看到同样的画面，直到所有人都好了
@@ -411,7 +417,7 @@ const ITEM = {
   },
   magician: {
     ask: (g, s) => ({
-      title: '选两个人交换号码', hint: '今晚对其中一人用的技能，会落到另一人身上。每个号码整局只能换一次。',
+      title: '选两个人交换号码', hint: '两人今晚受到的技能互换。每个号只能换一次。',
       from: alive(g).filter(x => !g.mem.swaps.includes(x)),
       btns: [{ id: 'ok', text: '交换', n: 2, tone: 'go' }, { id: 'skip', text: '今晚不换', tone: 'mute' }],
     }),
@@ -423,7 +429,7 @@ const ITEM = {
   },
   dreamer: {
     ask: (g, s) => ({
-      ...pick1('选一个人今晚梦游', others(g, s), '让他梦游', '他今晚不会死。连续两晚选同一个人，他会在梦中死亡。'),
+      ...pick1('选一个人今晚梦游', others(g, s), '让他梦游', '他今晚不会死。连续两晚选他，他就会死。'),
       marks: g.mem.dreamRaw ? { [g.mem.dreamRaw]: '昨晚梦游' } : null,
     }),
     act: (g, s, it, btn, pick) => { chose(g, 'dream', pick[0], s); },
@@ -478,7 +484,7 @@ const ITEM = {
     act: (g, s, it, btn) => { if (btn === 'yes') { g.night.infect = true; g.mem.infected = true; note(g, 'infect', { a: s, s: g.night.knife }); } },
   },
   charm: {
-    ask: (g, s) => pick1('选一个人魅惑', others(g, s).filter(x => x !== g.mem.charmRaw), '魅惑他', '你出局时他会跟着出局。不能连续两晚选同一人。', '今晚不用'),
+    ask: (g, s) => pick1('选一个人魅惑', others(g, s).filter(x => x !== g.mem.charmRaw), '魅惑他', '你出局他也出局。不能连续两晚选同一人。', '今晚不用'),
     act: (g, s, it, btn, pick) => { if (pick[0]) chose(g, 'charm', pick[0], s); },
   },
   witch: {
@@ -513,7 +519,7 @@ const ITEM = {
     act: (g, s, it, btn, pick) => (pick[0] ? learn(g, s, pick[0], 'role') : null),
   },
   fox: {
-    ask: g => pick1('选一个人，闻他和左右两边的人', alive(g), '闻一闻', '三个人里没有狼，你就失去这个技能。', '今晚不用'),
+    ask: g => pick1('选一个人，闻他和左右的人', alive(g), '闻一闻', '三个人里没有狼，你就失去这个技能。', '今晚不用'),
     act: (g, s, it, btn, pick) => {
       if (!pick[0]) return null;
       const c = swapped(g, pick[0]);
@@ -534,7 +540,7 @@ const ITEM = {
     act: (g, s, it, btn, pick) => { if (pick[0]) chose(g, 'hunt', pick[0], s); },
   },
   crow: {
-    ask: g => pick1('选一个人诅咒', alive(g).filter(x => x !== g.mem.crow), '诅咒他', '他明天被投票时多算一票。不能连续两晚选同一人。', '今晚不用'),
+    ask: g => pick1('选一个人诅咒', alive(g).filter(x => x !== g.mem.crow), '诅咒他', '他明天多算一票。不能连续两晚选同一人。', '今晚不用'),
     act: (g, s, it, btn, pick) => { if (pick[0]) chose(g, 'hex', pick[0], s); },
   },
   silencer: {
@@ -544,7 +550,7 @@ const ITEM = {
   gravekeeper: {
     ask: g => {
       const x = g.mem.exiled;
-      return x ? { title: `昨天被投出局的 ${x} 号是${seen(g.p[x]) === 'wolf' ? '狼人' : '好人'}`, show: { s: x, res: seen(g.p[x]) }, btns: OK }
+      return x ? { title: `被投出局的 ${x} 号是${seen(g.p[x]) === 'wolf' ? '狼人' : '好人'}`, show: { s: x, res: seen(g.p[x]) }, btns: OK }
         : { title: '昨天没有人被投出局', btns: OK };
     },
     act: (g, s) => graveNote(g, s),
@@ -582,11 +588,11 @@ const IDLE = {
   fox: '你已经失去了技能',
   looked: '所有人你都查看过了',
   swaps: '没有可以交换的号码了',
-  knife: '今晚狼人不能袭击：梦魇恐惧了自己人',
+  knife: '今晚狼人不能袭击',
 };
 const tellText = it => (it.res === 'role' ? `${it.s} 号的身份是${ROLES[it.role].name}`
   : it.res === 'wolf' ? `${it.s} 号是狼人` : it.res === 'good' ? `${it.s} 号是好人`
-    : it.res === 'near' ? `${it.s} 号和他身边的人里有狼人` : `${it.s} 号和他身边的人里没有狼人`);
+    : it.res === 'near' ? `${it.s} 号和身边的人里有狼人` : `${it.s} 号和身边的人里没有狼人`);
 const checkMarks = (g, s) => {
   const m = {};
   for (const c of g.mem.checks[s] || []) m[c.s] = c.res === 'role' ? ROLES[c.role].name : c.res === 'wolf' ? '狼人' : '好人';
@@ -844,11 +850,13 @@ const FN = {
   // 在场的人点得再快也等这么久，免得听停顿就听出谁不在了
   step(g, id) {
     const who = stepSeats(g, id);
-    const sure = id === 'wolves' || (g.round === 1 && !onBoard(g, 'thief')); // 大家都知道这个身份在场
+    const items = each(who, s => stepItem(g, id, s));
+    // 大家都知道这个身份在场，也能行动。被恐惧的不算：停得太短，梦魇就听出他是谁了
+    const sure = who.length && !who.some(s => items[s][0].k === 'idle') && (id === 'wolves' || (g.round === 1 && !onBoard(g, 'thief')));
     const open = id === 'wolves' && g.round === 1 && !g.rules.n1kill ? 'meet' : `open_${id}`;
     const sec = g.rules.nightSec && g.rules.nightSec + (id === 'wolves' ? 15 : 0);
     front(g,
-      { t: 'ask', id, stage: 'night', say: [open], sec, fake: who.length && sure ? 600 : 5000 + int(g, 6000), items: each(who, s => stepItem(g, id, s)) },
+      { t: 'ask', id, stage: 'night', say: [open], sec, fake: sure ? 600 : linger(g, 5000), items },
       say([`close_${id}`], 1300, 'night'));
   },
 
@@ -858,7 +866,10 @@ const FN = {
     const w = ids.includes('witch') ? 1 : 0;
     for (const id of ids) for (const s of stepSeats(g, id)) (items[s] = items[s] || []).push({ ...stepItem(g, id, s), w });
     for (const s of alive(g)) items[s] = [...(items[s] || [{ k: 'dummy', w }]), { k: 'spare', w }];
-    front(g, { t: 'ask', id: 'wave', stage: 'night', say: [first ? 'nightfast' : 'wave'], sec: g.rules.nightSec && g.rules.nightSec + 15, items });
+    // 只叫一个身份的那几步：他不在了，或者没东西可用，也装作在等他，免得天亮得太快被听出来
+    const alone = ids.every(id => ['magician', 'nightmare', 'witch'].includes(id));
+    const busy = Object.values(items).some(l => !['dummy', 'idle'].includes(l[0].k));
+    front(g, { t: 'ask', id: 'wave', stage: 'night', say: [first ? 'nightfast' : 'wave'], sec: g.rules.nightSec && g.rules.nightSec + 15, fake: alone && !busy ? linger(g, 3000) : 0, items });
   },
 
   dawn(g) {
@@ -1119,7 +1130,7 @@ export function view(g, seat) {
   const v = {
     n: g.n, round: g.round, stage: g.stage, step: g.step, say: g.say, paused: !!g.paused, rules: g.rules, deck: g.deck,
     no: b && b.t === 'ask' ? b.no : 0, at: spot(g), began: g.began,
-    today: g.stage === 'night' ? { hush: 0, hex: 0 } : g.today,
+    today: { hush: g.stage === 'night' ? 0 : g.today.hush, hex: ['vote', 'pk', 'result'].includes(g.stage) ? g.today.hex : 0 }, // 乌鸦诅咒了谁，投票前才宣布
     turns: ['talk', 'pk'].includes(g.stage) ? g.turns : null,
     pk: g.stage === 'vote' || g.stage === 'pk' ? g.pk : null,
     tally: showVotes,
@@ -1136,7 +1147,11 @@ export function view(g, seat) {
     over: g.over,
   };
   // 谁已经投票 / 看完身份，是公开的；夜里谁在操作不公开
-  if (b && b.t === 'ask' && ['vote', 'deal', 'link', 'recheck'].includes(b.id)) v.done = Object.keys(b.items).filter(s => !b.items[s].length).map(Number);
+  if (b && b.t === 'ask' && ['vote', 'deal', 'link', 'recheck'].includes(b.id)) {
+    v.done = Object.keys(b.items).filter(s => !b.items[s].length).map(Number);
+    // 有人开局要多想一会儿（丘比特、盗贼、野孩子……）：只说几个人看完了，不说是谁还没看完
+    if (b.id === 'deal' && g.deck.some(r => ROLES[r].once)) v.done = v.done.map(() => 0);
+  }
   if (g.over) { v.log = g.log; v.extra = g.extra; }
   if (me) {
     v.me = { s: seat, role: me.role, first: me.first, camp: me.camp, alive: me.alive, facts: facts(g, seat) };

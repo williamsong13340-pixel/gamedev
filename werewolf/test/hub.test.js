@@ -123,6 +123,7 @@ test('电脑合上盖子再打开、程序重新启动：睡着的时间不算�
 });
 test('想接回座位的人自己走了：法官那里的提问会消失', async () => {
   const w = world(); const m = await room(w); await m.act(0, 'start'); const c = await w.post('/api/join', { r: m.r, name: '朋友2', seat: 3 });
-  for (let i = 0; i < 20; i++) { w.call('GET', '/api/poll', { r: m.r, t: c.t, v: 0 }); w.go(3000); } assert.equal((await m.see(0)).room.claims.length, 1);
+  await m.see(2); assert.equal((await m.see(0)).room.claims[0].on, true); // 那个座位的手机还连着，要提醒法官
+  for (let i = 0; i < 20; i++) { w.call('GET', '/api/poll', { r: m.r, t: c.t, v: 0 }); w.go(3000); } const k = (await m.see(0)).room.claims; assert.equal(k.length, 1); assert.equal(k[0].on, false);
   w.go(40000); assert.equal((await m.see(0)).room.claims.length, 0);
 });

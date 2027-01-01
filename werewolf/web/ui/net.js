@@ -14,7 +14,7 @@ async function call(path, opt, ms) {
 }
 export const post = (path, body) => call(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, 9000)
   .catch(e => { throw e instanceof Refused ? e : new Refused('连不上法官的手机，请检查 WiFi', 0); });
-export const net = () => call('/api/net', {}, 4000);
+export const net = (ms = 4000) => call('/api/net', {}, ms);
 
 // 一直保持和房间同步。on.state(数据) on.gone(说明) on.lost(是否断线)
 export class Room {

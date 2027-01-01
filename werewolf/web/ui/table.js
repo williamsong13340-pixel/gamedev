@@ -73,7 +73,7 @@ function Seat({ g, x, ask, picked, onPick, open }) {
   const voters = g.tally ? Object.keys(g.tally.votes).filter(v => g.tally.votes[v] === s) : [];
   const role = open && open.find(o => o.s === s);
   const label = `${s} 号 ${x.name}${x.alive ? '' : '，已出局'}${picked ? '，已选中' : ''}`;
-  return html`<button class=${cls('seat', !x.alive && 'dead', can && 'can', ask && ask.from && ask.from.length && !can && 'cannot', picked && 'sel', (talking || looking) && 'talk', g.me && g.me.s === s && 'me', g.pk && g.pk.includes(s) && 'pk')}
+  return html`<button class=${cls('seat', !x.alive && 'dead', can && 'can', ask && ask.from && ask.from.length && !can && !isPlain(g) && 'cannot', picked && 'sel', (talking || looking) && 'talk', g.me && g.me.s === s && 'me', g.pk && g.pk.includes(s) && 'pk')}
     disabled=${!can} aria-pressed=${can ? !!picked : null} aria-label=${label} onClick=${() => onPick(s)}>
     <span class="no"><${SeatArt} /><b>${s}</b></span>
     <span class="nm">${x.name}</span>
@@ -147,8 +147,8 @@ function named(b, pick) {
 // 轮到自己时的问题和按钮
 function Prompt({ ask, pick, send, busy, ready = true, solo, plain }) {
   const need = Math.max(0, ...ask.btns.map(b => b.n || 0));
-  const hint = solo && ask.k === 'knife' ? '用手势商量好，再选一个人。' : solo && ask.k === 'idle' ? '' : ask.hint;
-  return html`<div class="prompt" key=${`${ask.id}${ask.k}`}>
+  const hint = solo && ask.k === 'knife' ? '用手势商量好，再选一个人。' : ask.hint;
+  return html`<div class=${cls('prompt', plain && 'plain')} key=${`${ask.id}${ask.k}`}>
     <h2>${ask.title}</h2>
     ${ask.show && !plain && html`<${Stamp} show=${ask.show} />`}
     ${hint && html`<p class="hint">${hint}</p>`}
@@ -188,7 +188,7 @@ export function Table({ g, now, act, day, solo, using, bar, children }) {
   };
   const cancel = () => { setPower(false); setPick([]); if (solo) day(null); };
   const usePower = async () => {
-    try { if (await day(g.power.k, pick[0] || 0) !== 'more') { setPower(false); setPick([]); } } catch (e) { toast(e.message); }
+    try { await day(g.power.k, pick[0] || 0); setPower(false); setPick([]); } catch (e) { toast(e.message); }
   };
   const boom = g.power && g.power.k === 'boom';
 
@@ -217,7 +217,7 @@ export function Table({ g, now, act, day, solo, using, bar, children }) {
     <div class="panel">
       ${power && g.power ? html`<div class="prompt"><h2>${using ? `${no(using.s)}：` : ''}${boom ? (g.power.n ? '自爆，带走谁？' : '确定要自爆吗？') : '选一个人决斗'}</h2>
           <p class="hint">${boom ? '你会出局，今天不再投票，直接天黑。' : '大家会知道你是骑士。对方是狼人，他出局；不是，你出局。'}</p>
-          <div class="acts"><button class="btn line" onClick=${cancel}>先不用</button><button class="btn bad" disabled=${pick.length !== g.power.n} onClick=${usePower}>${g.power.n && !pick.length ? '先选一个人' : boom ? (g.power.n ? `自爆，带走 ${no(pick[0])}` : '自爆') : `和 ${no(pick[0])}决斗`}</button></div></div>`
+          <div class="acts"><button class="btn line" onClick=${cancel}>先不用</button><button class="btn bad" disabled=${pick.length !== g.power.n} onClick=${usePower}>${g.power.n && !pick.length ? '先选一个人' : boom ? (g.power.n ? `带走 ${no(pick[0])}` : '自爆') : `和 ${no(pick[0])}决斗`}</button></div></div>`
         : ask ? html`<${Prompt} ask=${ask} pick=${pick} send=${send} busy=${busy} solo=${solo} plain=${isPlain(g)} />`
           : solo && children && g.stage !== 'night' ? null : html`<p class="idle">${idle(g, g.me)}</p>`}
       ${children}

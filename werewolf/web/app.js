@@ -151,7 +151,7 @@ function RoomScreen({ id, leave, rejoin }) {
     ${!lost && !host && !room.hostOn && html`<p class="alert">${room.hostName}（法官）掉线了。<button onClick=${() => { quiet = false; sound.load(); sound.unlock(); run('takeover'); }}>我来当法官</button></p>`}
     ${mute && html`<${Mute} />`}
     ${!lost && host && playing && away && html`<p class="alert">${away}的手机断开了，请他重新打开网页，或者重新扫码。<button onClick=${() => setSheet('qr')}>二维码</button></p>`}
-    ${room.claims.map(c => html`<p class="alert" key=${c.id}>${c.name}想接回 ${c.seat} 号座位。<button onClick=${() => run('claim', { id: c.id, ok: true })}>同意</button><button onClick=${() => run('claim', { id: c.id, ok: false })}>不同意</button></p>`)}
+    ${room.claims.map(c => html`<p class="alert" key=${c.id}>${c.name}想接回 ${c.seat} 号座位${c.on ? `。${c.seat} 号的手机还连着，先问清楚是不是同一个人` : ''}。<button onClick=${() => run('claim', { id: c.id, ok: true })}>同意</button><button onClick=${() => run('claim', { id: c.id, ok: false })}>不同意</button></p>`)}
     ${!g ? html`<${Lobby} s=${s} run=${run} start=${start} />`
       : g.over && g.stage === 'over' ? html`<${Over} g=${g}>${host ? html`<button class="btn" onClick=${start}>再来一局</button><button class="btn line" onClick=${() => run('lobby')}>换身份或座位</button>` : html`<p class="hint">等 ${room.hostName}开下一局。</p>`}</${Over}>`
         : html`<${Table} g=${g} now=${now} act=${act} day=${(k, to) => conn.current.do('day', { k, s: to })}>
@@ -222,7 +222,7 @@ function App({ back }) {
     let t = 0;
     onToast(x => { setNote(x); clearTimeout(t); t = setTimeout(() => setNote(''), 3200); });
     let tries = 0;
-    const probe = () => net().then(d => setMode(d && 'urls' in d ? 'server' : 'solo')).catch(e => {
+    const probe = () => net(4000 + tries * 2000).then(d => setMode(d && 'urls' in d ? 'server' : 'solo')).catch(e => {
       setMode(m => m || 'solo');
       // 网络抖了一下不算数，过一会儿再问；对方明确说没有，才是只能一部手机玩的网页
       if ((e instanceof TypeError || e.name === 'AbortError') && !window.claude && ++tries < 8) setTimeout(probe, 1000 + tries * 500);

@@ -46,11 +46,12 @@ export function SoloSetup({ onStart, onBack }) {
 }
 
 // 传手机：先确认是谁拿着，再给他看
-const Gate = ({ seat, name, why, onOpen }) => { const ready = useFresh(seat); return html`<main class="gate">
+const Gate = ({ seat, name, why, onOpen, onBack }) => { const ready = useFresh(seat); return html`<main class="gate">
   <${Roundel}><b class="big">${seat}</b></${Roundel}>
   <h1>把手机交给 ${seat} 号${name ? ` ${name}` : ''}</h1>
   <p class="hint">${why}</p>
   <button class="btn wide" onClick=${() => ready() && onOpen()}>我是 ${seat} 号</button>
+  ${onBack && html`<button class="btn text" onClick=${onBack}>点错了，返回</button>`}
 </main>`; };
 
 export function useSolo(first) {
@@ -70,7 +71,8 @@ export function useSolo(first) {
 export function Solo({ g, touch, onAgain, onSetup }) {
   const [open, setOpen] = useState('');
   const [votes, setVotes] = useState(null); // { no, v: {座位: 投给谁} }
-  const [using, setUsing] = useState(null); // 白天技能：{ s: 谁, k: 哪个技能, sure: 真的能用 }
+  const [using, setUsing] = useState(null); // 白天技能：{ s: 谁, got: 手机已经在他手里 }
+  const held = useRef(false); // 用技能的时候先暂停，免得传手机把发言时间用掉
   const [ask, setAsk] = useState(false);
   const cur = g.cur;
   const list = waiting(g);
@@ -80,6 +82,26 @@ export function Solo({ g, touch, onAgain, onSetup }) {
   useEffect(() => { setUsing(null); setAsk(false); }, [g.no, g.stage]);
 
   if (g.over && !cur) return html`<${Over} g=${view(g, 0)}><button class="btn" onClick=${onAgain}>再来一局</button><button class="btn line" onClick=${onSetup}>换身份</button></${Over}>`;
+
+  // 白天技能：手机交给他，能不能用只有他自己看到。桌上的人看不出来，就没法拿“自爆”来证明自己不是狼
+  const claim = s => { setAsk(false); held.current = !g.paused; pause(g, now()); setUsing({ s, got: false }); touch(); };
+  const go = () => { if (held.current) resume(g, now()); held.current = false; };
+  const drop = () => { setUsing(null); go(); touch(); };
+  if (using && !g.over) {
+    const { s } = using;
+    if (!using.got) return html`<${Gate} seat=${s} name=${g.p[s].name} why="只给他自己看，别人先不要看。" onOpen=${() => setUsing({ s, got: true })} onBack=${drop} />`;
+    const real = dayPower(g, s);
+    const v = { ...view(g, 0), paused: 0, step: null };
+    if (!real) return html`<${Table} g=${{ ...v, ask: { id: `use${s}`, k: 'none', title: '你现在没有可以用的技能', hint: '别说出来，把手机放回桌子中间。', btns: [{ id: 'ok', text: '知道了' }] } }} now=${now} solo act=${async () => drop()} />`;
+    const day = async (k, to) => {
+      if (!k) { drop(); return; }
+      go();
+      dayAct(g, s, k, to, now());
+      setUsing(null);
+      touch();
+    };
+    return html`<${Table} g=${{ ...v, power: real }} now=${now} solo using=${using} day=${day} />`;
+  }
 
   // 都看完身份了：先把手机放回桌子中间，再天黑
   if (!quiet && id === 'ready') return html`<main class="gate"><${Roundel}><${Cut} id="wolf-howl" /></${Roundel}><h1>把手机放到桌子中间</h1>
@@ -131,29 +153,14 @@ export function Solo({ g, touch, onAgain, onSetup }) {
   // 白天：大家一起看的画面
   const talking = !quiet && ['speak', 'words'].includes(id) && list.length > 0;
   const free = !quiet && id === 'free';
-  // 白天技能：不管点谁，问的都一样，到最后确认才说能不能用，不然点一圈就知道谁是狼了
-  const skills = [['boom', '自爆', g.deck.some(r => ROLES[r].boom)], ['duel', '决斗', g.deck.includes('knight')]].filter(x => x[2]);
+  const skills = [['自爆', g.deck.some(r => ROLES[r].boom)], ['决斗', g.deck.includes('knight')]].filter(x => x[1]).map(x => x[0]);
   const canUse = !quiet && ['talk', 'pk', 'free'].includes(g.stage) && cur && cur.t === 'ask' && skills.length > 0;
-  const v = view(g, 0);
-  const real = using && dayPower(g, using.s);
-  if (using && using.k) v.power = using.sure ? real : { k: using.k, n: using.k === 'duel' ? 1 : 0, from: using.k === 'duel' ? g.order.filter(s => s !== using.s && g.p[s].alive) : [] };
-  const day = async (k, to) => {
-    if (!k) { setUsing(null); return ''; }
-    if (!real || real.k !== k) { setUsing(null); toast(`${no(using.s)}不能${k === 'boom' ? '自爆' : '决斗'}`); return ''; }
-    if (real.n && !to) { setUsing({ ...using, sure: true }); return 'more'; } // 白狼王还要选带走谁
-    dayAct(g, using.s, k, to, now());
-    touch();
-    setUsing(null);
-    return '';
-  };
-  const choosing = using && !using.k;
-  return html`<${Table} g=${v} now=${now} solo using=${using && using.k ? using : null} day=${day}>
-    ${choosing && html`<div class="prompt"><h2>${no(using.s)}要用什么技能？</h2><div class="acts">${skills.map(([k, text]) => html`<button class="btn" onClick=${() => setUsing({ ...using, k })}>${text}</button>`)}<button class="btn line" onClick=${() => setUsing(null)}>先不用</button></div></div>`}
-    ${!using && talking && html`<button class="btn wide" onClick=${() => { if (!ready()) return; answer(g, cur.seat, { id: g.no, btn: 'ok' }, now()); touch(); }}>${no(cur.seat)}说完了</button>`}
-    ${!using && free && html`<button class="btn wide" onClick=${() => { if (!ready()) return; skip(g, now()); touch(); }}>讨论结束，投票</button>`}
-    ${!using && canUse && html`<button class="btn text" onClick=${() => setAsk(true)}>有人要${skills.map(x => x[1]).join('或')}</button>`}
+  return html`<${Table} g=${view(g, 0)} now=${now} solo>
+    ${talking && html`<button class="btn wide" onClick=${() => { if (!ready()) return; answer(g, cur.seat, { id: g.no, btn: 'ok' }, now()); touch(); }}>${no(cur.seat)}说完了</button>`}
+    ${free && html`<button class="btn wide" onClick=${() => { if (!ready()) return; skip(g, now()); touch(); }}>讨论结束，投票</button>`}
+    ${canUse && html`<button class="btn text" onClick=${() => setAsk(true)}>有人要${skills.join('或')}</button>`}
     ${!!g.paused && html`<button class="btn wide" onClick=${() => { resume(g, now()); touch(); }}>继续</button>`}
-    ${ask && html`<${Sheet} title="谁要用技能？" onClose=${() => setAsk(false)}><p class="hint">请他自己喊出来，再点他的号码。</p><div class="acts col">${g.order.filter(s => g.p[s].alive).map(s => html`<button class="btn line" onClick=${() => { setAsk(false); setUsing({ s, k: skills.length > 1 ? '' : skills[0][0] }); }}>${no(s)} ${g.p[s].name}</button>`)}</div></${Sheet}>`}
+    ${ask && html`<${Sheet} title="谁要用技能？" onClose=${() => setAsk(false)}><p class="hint">请他自己喊出来，再点他的号码，把手机交给他。</p><div class="acts col">${g.order.filter(s => g.p[s].alive).map(s => html`<button class="btn line" onClick=${() => claim(s)}>${no(s)} ${g.p[s].name}</button>`)}</div></${Sheet}>`}
   </${Table}>`;
 }
 

@@ -281,3 +281,22 @@ test('盗贼还没点就被跳过：拿到丘比特、野孩子、混血儿也�
     if (t.g.p[3].role === role) assert(has(t.g), `${role} ${JSON.stringify(t.g.p[3])} ${JSON.stringify(t.g.mem)}`);
   }
 });
+
+test('同时看手机：女巫出局、药用光、被恐惧以后，她那一步也要等一会儿才天亮', () => {
+  const last = (roles, plan, before) => { const list = []; for (let i = 0; i < 40; i++) {
+    const t = table(roles, { pace: 'fast' }); t.g.rng = [i, 3, 5, 7]; if (before) before(t.g); go(t, plan, g => g.stage === 'night' && g.cur && g.cur.id === 'wave' && g.say.lines[0] === 'wave' && view(g, 1).ask?.btns.length === 3);
+    const t0 = t.now; go(t, plan, g => g.stage === 'dawn'); list.push(t.now - t0); } return Math.min(...list); };
+  assert(last('wolf wolf seer witch villager villager', { witch: 'skip' }) < 6000);
+  assert(last('wolf wolf seer witch villager villager', {}, g => { g.mem.poison = g.mem.antidote = false; }) > 6000);
+  assert(last('wolf wolf seer witch villager villager villager villager', {}, g => { g.p[4].alive = false; g.p[4].out = { r: 1, by: 'night' }; }) > 6000);
+  assert(last('wolf nightmare seer witch guard villager villager', { nightmare: 4 }) > 6000);
+});
+test('第一夜被恐惧的预言家：法官停的时间和平时一样长，听不出来', () => {
+  const gap = fear => { const t = table('wolf nightmare seer witch guard villager villager'); go(t, { nightmare: fear }, g => g.cur && g.cur.t === 'ask' && g.cur.id === 'seer'); const t0 = t.now; go(t, {}, g => g.say.lines[0] === 'close_seer'); return t.now - t0; };
+  assert(gap(6) < 7000); assert(gap(3) > 9000); // 里面有 4 秒多是法官在说话
+});
+test('丘比特这类板子发牌时只说几个人看完了，不说是谁；乌鸦诅咒了谁，投票前才看得到', () => {
+  let t = table('wolf wolf cupid seer witch villager'); answer(t.g, 6, { id: t.g.no, btn: 'ok', pick: [] }, 0); answer(t.g, 6, { id: t.g.no, btn: 'ok', pick: [1, 2] }, 0); eq(view(t.g, 1).done, [0]);
+  t = table('wolf wolf guard seer witch villager'); answer(t.g, 6, { id: t.g.no, btn: 'ok', pick: [] }, 0); eq(view(t.g, 1).done, [6]);
+  t = night(table('wolf wolf crow seer witch villager villager'), { crow: 1 }); assert.equal(t.g.stage, 'free'); assert.equal(view(t.g, 5).today.hex, 0); go(t, { free: 'go' }, g => g.cur && g.cur.id === 'vote'); assert.equal(view(t.g, 5).today.hex, 1);
+});

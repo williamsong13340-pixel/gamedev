@@ -145,6 +145,10 @@ svg .ln { fill: none; stroke: var(--ink); stroke-linecap: round; }
   .many .nm { font-size: 13px; line-height: 1.2; min-height: 16px; } .many .tags { min-height: 15px; line-height: 15px; font-size: 12px; }
   .many ~ .panel { min-height: 150px; padding-block: 8px; gap: 8px; } .many ~ .panel .stamp { font-size: 26px; padding-block: 8px; margin: 2px 0; } .many ~ .panel .stamp-role .cut { width: 64px; }
 }
+@media (max-height: 660px) {
+  .many .no { width: 35px; height: 35px; } .many .no b { font-size: 15.5px; } .many .side { gap: 0; }
+  .many ~ .panel { min-height: 0; padding-block: 3px; } .many ~ .panel .prompt { gap: 5px; } .many ~ .panel .acts { margin-top: 2px; } .many ~ .panel .btn { min-height: 46px; } .many .mid { gap: 4px; }
+}
 @keyframes turn { to { transform: rotate(1turn); } }
 
 .panel { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; gap: 12px; padding: 12px 16px; min-height: 178px; }
@@ -301,7 +305,8 @@ svg .ln { fill: none; stroke: var(--ink); stroke-linecap: round; }
 .cast li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto auto 26px; align-items: center; gap: 8px; min-height: 46px; border-bottom: 1.5px dashed color-mix(in srgb, var(--ink) 34%, transparent); text-align: left; font-size: 17px; }
 .cast .n { font: 900 20px/1 var(--song); } .cast .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; } .cast .role { font: 900 17px/1.2 var(--song); } .cast em { font-style: normal; font-weight: 700; color: var(--gold); text-align: right; }
 .cast .wolf .icon, .cast .wolf .role { color: var(--seal); } .cast .third .icon, .cast .third .role { color: var(--gold); }
-.over .acts { width: 100%; margin: 8px 0; flex-wrap: wrap; } .over .acts .hint { width: 100%; }
+/* “再来一局”一直看得到 */
+.over .acts { position: sticky; bottom: 0; z-index: 5; width: calc(100% + 36px); margin: 0 -18px; padding: 18px 18px calc(12px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--ground) 16px); flex-wrap: wrap; } .over .acts .hint { width: 100%; }
 .story { width: 100%; text-align: left; } .story h2 { font-size: 21px; margin: 10px 0 4px; } .story h3 { font-size: 17px; margin: 12px 0 2px; } .story li { line-height: 1.65; font-size: 16px; }
 
 .toast { position: fixed; left: 50%; bottom: calc(92px + env(safe-area-inset-bottom)); z-index: 40; transform: translate(-50%, 16px); max-width: min(88vw, 420px); width: max-content; padding: 11px 18px; border-radius: 12px; background: #0a162f; color: #f3f5f0; font-weight: 600; font-size: 16px; text-align: center; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; }

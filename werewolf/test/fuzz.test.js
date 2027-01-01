@@ -40,11 +40,12 @@ function sane(g) {
   sameLook(g);
 }
 // 大家同时看手机的时候（快节奏的夜晚、开局选东西），每部手机的按钮要一样多，旁边的人才看不出谁有技能
+const wide = s => [...s].reduce((a, c) => a + (c.charCodeAt(0) < 256 ? 0.55 : 1), 0); // 几个汉字宽
 function sameLook(g) {
   const b = g.cur;
   if (!b || b.t !== 'ask' || g.stage !== 'night' || g.rules.pace !== 'fast') return;
   const n = {};
-  for (const s of g.order) if (g.p[s].alive) { const { ask } = view(g, s); assert(ask, `${s} 号没有东西可点`); (n[ask.btns.length] = n[ask.btns.length] || []).push(`${s}:${ask.k}`); }
+  for (const s of g.order) if (g.p[s].alive) { const { ask } = view(g, s); assert(ask, `${s} 号没有东西可点`); assert(wide(ask.title) <= 13 && ask.hint && wide(ask.hint) <= 21.5, `会多出一行：${ask.title} / ${ask.hint}`); (n[ask.btns.length] = n[ask.btns.length] || []).push(`${s}:${ask.k}`); }
   assert(Object.keys(n).length < 2, `按钮数量不一样 ${JSON.stringify(n)}`);
 }
 
