@@ -505,6 +505,9 @@ test('两只狼同时改主意：先到的定下来，慢的那一下不会变�
   const t = step(table('wolf beauty seer witch guard villager'), 'wolves'), { g } = t; const tap = (s, k, pick) => answer(g, s, { id: g.no, k, btn: 'ok', pick: [pick] }, t.now);
   tap(1, 'knife', 5); tap(2, 'knife', 6); tap(1, 'knife', 6); assert.equal(g.night.knife, 6); assert.equal(view(g, 2).ask.k, 'charm');
   assert.throws(() => tap(2, 'knife', 5), /刚刚换了/); assert.equal(view(g, 2).ask.k, 'charm'); tap(2, 'charm', 3); assert.equal(g.night.charm, 3);
+  // 大家同时看手机：慢的那一下什么也不发生，也不弹提示
+  const f = step(table('wolf wolf seer witch guard villager', { pace: 'fast' }), 'wave'); for (const [s, p] of [[1, 5], [2, 6], [1, 6]]) answer(f.g, s, { id: f.g.no, k: 'knife', btn: 'ok', pick: [p] }, f.now);
+  const was = JSON.stringify(f.g); answer(f.g, 2, { id: f.g.no, k: 'knife', btn: 'ok', pick: [5] }, f.now); assert.equal(JSON.stringify(f.g), was); assert.equal(f.g.night.knife, 6);
 });
 
 test('石像鬼查人查得慢，也有至少 15 秒选人袭击；一直不查也会问他；法官跳过就不问了', () => {

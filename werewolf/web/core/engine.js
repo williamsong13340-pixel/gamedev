@@ -323,7 +323,10 @@ export function answer(g, seat, a, now) {
   if (!list || !list.length) fail('现在不用你操作');
   const it = list[0];
   // 点下去的时候问题刚好换了（两只狼同时改主意、时间刚好到了）：慢的那一下不能算到新的问题上
-  if (a.k && a.k !== it.k) fail('问题刚刚换了，请再看一眼');
+  if (a.k && a.k !== it.k) {
+    if (it.k === 'spare') return; // 大家同时看手机：已经没他的事了，不弹提示，免得只有狼人的手机上冒出一句话
+    fail('问题刚刚换了，请再看一眼');
+  }
   const def = ITEM[it.k];
   const ask = question(g, seat, it);
   const pick = Array.isArray(a.pick) ? a.pick.map(Number) : [];
