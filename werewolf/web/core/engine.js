@@ -365,10 +365,7 @@ const ITEM = {
   },
   // 有人开局要选人时，其他人也点一下，免得被看出来谁多操作了一步。小字也只占一行，按钮的字也一样
   decoy: {
-    ask: g => {
-      const n = onBoard(g, 'cupid') ? 2 : 1;
-      return { title: n === 2 ? '随便点两个人' : '随便点一个人', hint: '不影响游戏，只是让人看不出谁有技能。', from: all(g), btns: [{ id: 'ok', text: '就是他', n, tone: 'go' }] };
-    },
+    ask: (g, s, { n = 1 }) => ({ title: n === 2 ? '随便点两个人' : '随便点一个人', hint: '不影响游戏，只是让人看不出谁有技能。', from: all(g), btns: [{ id: 'ok', text: '就是他', n, tone: 'go' }] }),
     act: () => null,
   },
   // 盗贼选底牌的时候，其他人看到的是两张空牌，画面一模一样
@@ -475,7 +472,7 @@ const ITEM = {
       return {
         ...pick1('选一个人袭击', alive(g).filter(x => !(ROLES[g.p[x].role].noSelfKnife && w.includes(x))), '袭击他',
           clash ? '你们选的不一样，请统一。' : mates.length ? (mine.set ? '等同伴确认。你也可以改选别人。' : '同伴选了谁，这里会实时显示。') : '', '今晚不袭击'),
-        live, mine: mine.set ? mine.pick : null,
+        live, mine: mine.set ? mine.pick : null, sel: mine.set ? mine.pick : mine.sel || 0,
       };
     },
     act: (g, s, it, btn, pick, b) => {
@@ -632,7 +629,12 @@ function opening(g, s, at) {
   const steps = [...(onBoard(g, 'thief') ? ['cards', 'again'] : []), ...(g.deck.some(r => ROLES[r].once && r !== 'thief') ? ['pick'] : [])];
   if (steps[at] === 'cards') return { k: role === 'thief' ? 'thief' : 'blank', at };
   if (steps[at] === 'again') return { k: 'card', at: at + 1 };
-  if (steps[at] === 'pick') return { k: ROLES[role].once && !chosen ? role : 'decoy' };
+  if (steps[at] === 'pick') {
+    if (ROLES[role].once && !chosen) return { k: role };
+    const two = onBoard(g, 'cupid');
+    const one = onBoard(g, 'wildchild') || onBoard(g, 'halfblood');
+    return { k: 'decoy', n: two && one ? pickOne(g, [1, 2]) : two ? 2 : 1 }; // 有人选一个、有人选两个的时候，凑数的也各有几部
+  }
   return null;
 }
 function takeCard(g, s, i, at) {
@@ -715,9 +717,7 @@ function resolveNight(g) {
   const knife = eff(g, 'knife');
   let turned = 0;
   if (knife && N.infect) {
-    const ok = knife !== guard && knife !== asleep && !isWolf(g.p[knife]);
-    if (ok) turned = knife;
-    N.infectFail = !ok;
+    if (knife !== guard && knife !== asleep && !isWolf(g.p[knife])) turned = knife;
   } else if (knife && knife !== asleep) {
     const g1 = knife === guard;
     if (g1 && !N.save) { /* 守住了 */ } else if (role(knife) === 'elder' && !M.elderHit && !M.curse) M.elderHit = true;
@@ -735,6 +735,7 @@ function resolveNight(g) {
   if (asleep && M.dream === asleep) die(asleep, 'dream');
   if (N.charm) { M.charm = eff(g, 'charm'); }
   spread(g, dead, asleep);
+  if (dead[turned]) turned = 0; // 同一晚又出局了：没有人变成狼人，也就不说“有人被感染”
 
   M.guard = N.guard || 0;
   M.fear = N.fear || 0;

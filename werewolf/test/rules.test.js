@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { table, night, day, go, out, win } from './kit.js';
 import { rng, seed4 } from './bots.js';
-import { answer, dayAct, dayPower, skip, tick, view, pause, resume, waiting } from '../web/core/engine.js';
+import { newGame, answer, dayAct, dayPower, skip, tick, view, pause, resume, waiting } from '../web/core/engine.js';
 
 const eq = assert.deepEqual;
 const asked = (t, k) => t.asked.filter(a => a.k === k);
@@ -268,6 +268,17 @@ test('一部手机：都看完身份以后，等有人把手机放好才天黑',
   skip(t.g, t.now); assert.equal(t.g.stage, 'night'); assert.equal(t.g.round, 1);
 });
 
+test('种狼感染的人同一晚又被毒死：只报他出局，不说有人被感染，也不让大家再看身份', () => {
+  for (const pace of ['voice', 'fast']) {
+    const t = night(table('seed witch guard hunter villager villager villager', { pace }), { knife: 5, infect: 'yes', witch: 5 }); eq(out(t), [5]); assert.equal(t.g.p[5].camp, 'good'); assert(t.g.mem.infected);
+    assert(!t.said.includes('infected')); assert.equal(asked(t, 'recheck').length, 0);
+  }
+});
+test('狼人选着人的时候停过：继续以后手机上还标着他，和时间到了要算的是同一个人', () => {
+  const t = table('wolf wolf seer witch villager villager'); go(t, {}, g => g.cur && g.cur.id === 'wolves'); const { g } = t; answer(g, 1, { id: g.no, btn: 'sel', pick: [6] }, t.now);
+  eq([view(g, 1).ask.sel, view(g, 2).ask.sel, view(g, 2).ask.live[1].s], [6, 0, 6]); pause(g, t.now); resume(g, t.now + 9000); t.now += 9000; go(t, {}, g => g.cur && g.cur.id === 'wolves');
+  eq([view(g, 1).ask.sel, view(g, 2).ask.sel], [6, 0]); tick(g, g.cur.until + 1); assert.equal(g.night.knife, 6);
+});
 test('狼人最后几秒才选好人，魅惑和感染也至少有 15 秒；时间到了才定下目标，也照样问', () => {
   for (const pace of ['voice', 'fast']) for (const [role, kind] of [['beauty', 'charm'], ['seed', 'infect']]) for (const how of ['late', 'clock', 'skip']) {
     const t = table(`wolf ${role} seer witch hunter villager`, { pace }); go(t, {}, g => g.cur && g.cur.t === 'ask' && view(g, 1).ask?.k === 'knife');
@@ -367,6 +378,16 @@ test('发牌时挑人的那一步：凑数的人和真要选的人，按钮一�
     const asks = g.order.map(s => view(g, s).ask); eq(asks.map(a => a.k), ['decoy', 'decoy', role, 'decoy', 'decoy', 'decoy']);
     for (const a of asks) { assert(a.hint.length > 9 && a.hint.length < 20, a.hint); eq(a.btns.map(b => b.n), asks[2].btns.map(b => b.n)); if (role !== 'cupid') eq(a.btns, asks[2].btns); } // 选两个人的时候，按钮上写的都是“就选几号和几号”
   }
+});
+test('发牌时有人选一个、有人选两个：凑数的手机两种都有，看不出谁是真的', () => {
+  let odd = 0; const ones = {}; const r = rng(7);
+  for (let k = 0; k < 300; k++) {
+    const g = newGame({ names: [1, 2, 3, 4, 5, 6, 7, 8].map(String), roles: 'wolf wolf cupid wildchild seer witch villager villager'.split(' '), now: 0, seed: seed4(r) });
+    for (const s of g.order) answer(g, s, { id: g.no, btn: 'ok', pick: [] }, 0);
+    const fake = []; for (const s of g.order) { const { k, btns } = view(g, s).ask; if (k === 'decoy') { fake.push(btns[0].n); ones[s] = (ones[s] || 0) + (btns[0].n === 1); } else assert.equal(btns[0].n, k === 'cupid' ? 2 : 1); }
+    assert.equal(fake.length, 6); odd += new Set(fake).size === 1;
+  }
+  assert(odd < 25, String(odd)); for (const s in ones) assert(ones[s] > 70 && ones[s] < 155, `${s}:${ones[s]}`);
 });
 test('平票以后：再发言时标出平票的人；重新投票时写明只能投谁', () => {
   const t = table('wolf wolf seer witch villager villager', { talk: 'turns' }); night(t, { knife: 'skip' }); const votes = { 'vote@1': 2, 'vote@2': 1, 'vote@3': 2, 'vote@4': 1 };

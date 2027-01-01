@@ -55,8 +55,8 @@ export function Help({ onClose }) {
 
 const NameBox = ({ value, set, onEnter }) => html`<label class="field"><span>你的名字</span><input value=${value} maxlength="8" autocomplete="off" enterkeyhint="done" placeholder="最多 8 个字" onInput=${e => set(e.target.value)} onKeyDown=${e => { if (e.key === 'Enter') onEnter(); }} /></label>`;
 
-export function NameSheet({ title, ok, onOk, onClose }) {
-  const [name, setName] = useState(store.get('name', ''));
+export function NameSheet({ title, ok, was, onOk, onClose }) {
+  const [name, setName] = useState(was || store.get('name', ''));
   const go = () => { const v = name.trim(); if (!v) { toast('先写个名字'); return; } store.set('name', v); onOk(v); };
   return html`<${Sheet} title=${title} onClose=${onClose}><${NameBox} value=${name} set=${setName} onEnter=${go} /><div class="acts"><button class="btn" onClick=${go}>${ok}</button></div></${Sheet}>`;
 }
@@ -163,7 +163,7 @@ export function Lobby({ s, run, start }) {
     ${sheet === 'qr' && html`<${Sheet} title=${`房间 ${room.code}`} onClose=${() => setSheet('')}><div class="qr-big"><${QR} text=${link} /></div><p class="lead">${link}</p><p class="hint">先连上同一个热点或 WiFi，再用手机相机扫。</p></${Sheet}>`}
     ${sheet === 'help' && html`<${Help} onClose=${() => setSheet('')} />`}
     ${sheet === 'setup' && html`<${Setup} cfg=${room} change=${p => { run('setup', p); try { store.set('cfg', configure(room, p)); } catch (e) { /* 房间会说哪里不对 */ } }} onClose=${() => setSheet('')} />`}
-    ${sheet === 'name' && html`<${NameSheet} title="改名字" ok="好" onOk=${name => { run('name', { name }); setSheet(''); }} onClose=${() => setSheet('')} />`}
+    ${sheet === 'name' && html`<${NameSheet} title="改名字" ok="好" was=${me.name} onOk=${name => { run('name', { name }); setSheet(''); }} onClose=${() => setSheet('')} />`}
     ${out && html`<${Sheet} title=${`${out.seat} 号 ${out.name}`} onClose=${() => setOut(null)}><div class="acts col">
       ${!!me.seat && html`<button class="btn" onClick=${() => { setOut(null); run('sit', { seat: out.seat, swap: out.id }); }}>和他换座位</button>`}
       ${host && html`<button class="btn line" onClick=${() => { setOut(null); run('kick', { id: out.id }); }}>请他离开</button>`}</div>

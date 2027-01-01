@@ -164,13 +164,14 @@ export function Table({ g, now, act, day, solo, using, bar, children }) {
   const ask = g.paused ? null : g.ask;
   const key = ask ? `${g.began}|${ask.id}|${ask.k}|${ask.hold ? ask.title : ''}|${solo && g.me ? g.me.s : ''}` : '';
   const ready = useFresh(key);
-  const [pick, setPick] = useState([]);
+  const marked = () => (ask && ask.sel ? [ask.sel] : []); // 狼人刚才选着谁：停过、刷新过也还标着
+  const [pick, setPick] = useState(marked);
   const [busy, setBusy] = useState(false);
   const [seen, setSeen] = useState('');
   const [ghost, ghostHold] = useHold(); // 出局的人看所有身份：也是按住才显示，免得活着的人瞄到
   const [power, setPower] = useState(false); // 正在用白天技能
-  useEffect(() => { setPick([]); setBusy(false); }, [key]);
-  useEffect(() => { setPower(!!using); setPick([]); }, [using]);
+  useEffect(() => { setPick(marked()); setBusy(false); }, [key]);
+  useEffect(() => { setPower(!!using); setPick(marked()); }, [using]);
   useEffect(() => { if (!g.power) setPower(false); }, [!!g.power]);
 
   const send = async (btn, p) => {
