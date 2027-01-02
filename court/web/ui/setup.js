@@ -1,15 +1,15 @@
 // 怎么玩、改规则、手机怎么连。开房间、一部手机玩、自己先试一局都用这里
-import { html, cls, useState, Sheet, Switch, Choice } from './lib.js';
+import { html, useState, Sheet, Switch, Choice } from './lib.js';
 import * as art from './art.js';
 import { Art } from './table.js';
-import { ROLES, POWERS, KIND_NAME } from './words.js';
+import { ROLES, POWERS } from './words.js';
 import { split, powers, xiangKnows, MIN, MAX, NEED, PILE } from '../core/cards.js';
 
 const COUNTS = Array.from({ length: MAX - MIN + 1 }, (_, i) => MIN + i);
 // 几个忠臣、几个奸臣、一个奸相
 export function Cast({ n }) {
   const c = split(n);
-  return html`<ul class="castline">${['zhong', 'chen', 'xiang'].map(r => html`<li class=${ROLES[r].camp}><${Art} svg=${art.figure(r)} kind="face" /><b>${ROLES[r].name}</b><span>${c[r]} 人</span></li>`)}</ul>`;
+  return html`<ul class="castline t" aria-label=${`${n} 个人：忠臣 ${c.zhong} 个，奸臣 ${c.chen} 个，奸相 ${c.xiang} 个`}>${['zhong', 'chen', 'xiang'].map(r => html`<li class=${r}><${Art} svg=${art.bust(r)} kind="face" /><span><b>${ROLES[r].name}</b>${c[r]} 个</span></li>`)}</ul>`;
 }
 
 // ---------- 怎么玩 ----------
@@ -69,4 +69,3 @@ export function Help({ onClose }) {
     <ul><li>看看手机是不是连着同一个热点或 WiFi。</li><li>安卓手机把“移动数据”先关掉再试。</li><li>在微信里打不开，就用相机扫，或者把地址复制到浏览器。</li><li>有的手机热点最多连 5 部设备，人多就改用同一个 WiFi，或者用电脑。</li></ul>
   </${Sheet}>`;
 }
-export { KIND_NAME, cls };

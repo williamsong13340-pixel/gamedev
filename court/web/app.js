@@ -1,12 +1,14 @@
 // 入口：决定现在显示哪个页面，管声音、屏幕常亮、返回键
 import { html, cls, render, useState, useEffect, useRef, useFresh, store, native, toast, onToast, guard, closeSheet, Sheet, Switch, Confirm } from './ui/lib.js';
-import { Table, phaseName } from './ui/table.js';
+import { Table, Art, phaseName } from './ui/table.js';
+import { TopBar } from './ui/bar.js';
 import { Over } from './ui/over.js';
 import { HowTo, Help } from './ui/setup.js';
 import { Home, Join, Lobby, NameSheet, QR, useAddress } from './ui/lobby.js';
 import { SoloSetup, Solo, Forgot, TrySheet, useLocal, saved, soloDeal, tryDeal, boss, drive, coach } from './ui/solo.js';
 import { Room, post, net } from './ui/net.js';
 import * as sound from './ui/sound.js';
+import * as art from './ui/art.js';
 import { view, answer, resume } from './core/engine.js';
 
 // ---------- 屏幕常亮 ----------
@@ -95,25 +97,6 @@ function useStay() {
   }, []);
 }
 
-const PATHS = { pause: 'M8 5v14M16 5v14', play: 'M8 5l11 7-11 7z', skip: 'M5 5l9 7-9 7zM18 5v14', menu: 'M4 7h16M4 12h16M4 17h16' };
-const Tool = ({ k, label, onClick }) => html`<button class="tool" aria-label=${label} title=${label} onClick=${onClick}><svg viewBox="0 0 24 24"><path d=${PATHS[k]} /></svg></button>`;
-
-// 跳过会怎样，每一步不一样
-const SKIP = { deal: '还没看身份的人，这一步直接过去。', name: '会随机提名一个人。', vote: '还没投的人算反对。', draw: '会随机压下一道。', issue: '会随机颁布一道。', veto: '算不同意。', check: '会随机查一个人。', pass: '按座位顺序，由下一个人掌印。', exile: '会随机流放一个人。' };
-function TopBar({ title, g, run, noskip, onMenu }) {
-  const [ask, setAsk] = useState(null); // 正在问要不要跳过哪一步
-  const last = useRef(0);
-  const skip = at => { if (Date.now() - last.current > 900) { last.current = Date.now(); run('skip', { at }); } }; // 连点两下只算一下
-  const risk = g && g.step && SKIP[g.step.id];
-  useEffect(() => { if (ask && g && g.at !== ask.at) { setAsk(null); toast('已经到下一步了，不用跳过'); } }, [g && g.at]);
-  return html`<header class="bar"><h1>${title}</h1><div>
-    ${run && g && !g.over && html`<${Tool} k=${g.paused ? 'play' : 'pause'} label=${g.paused ? '继续' : '暂停'} onClick=${() => run(g.paused ? 'resume' : 'pause')} />
-      ${!g.paused && !noskip && html`<${Tool} k="skip" label="跳过这一步" onClick=${() => (risk ? setAsk({ at: g.at, text: risk }) : skip(g.at))} />`}`}
-    <${Tool} k="menu" label="菜单" onClick=${onMenu} /></div>
-    ${ask && html`<${Confirm} title="跳过这一步？" text=${ask.text} yes="跳过" onYes=${() => skip(ask.at)} onClose=${() => setAsk(null)} />`}
-  </header>`;
-}
-
 // ---------- 每人一部手机：一个房间 ----------
 function RoomScreen({ id, leave, rejoin }) {
   const [s, setS] = useState(id.claim ? { claim: true } : null);
@@ -143,7 +126,7 @@ function RoomScreen({ id, leave, rejoin }) {
   useEffect(() => { setSheet(x => (x === 'end' || x === 'leave' ? '' : x)); }, [!!g && !g.over]); // 开局了，或者这局自己结束了：刚才问的“结束”“离开”不算数了
   useEffect(() => { if (room && !host) { store.del('voice.host'); setVoice(v => ({ ...v, host: true })); } }, [!!room, host]); // 以前当房主时关过声音，不影响下次接手
 
-  if (!s || s.claim) return html`<main class="gate"><h1>${s ? '等房主同意' : '正在连接'}</h1><p class="hint">${s ? '请房主在手机上点“同意”。' : '如果一直连不上，请检查 WiFi。'}</p><button class="btn line" onClick=${leave}>回首页</button></main>`;
+  if (!s || s.claim) return html`<div class="app"><main class="gate"><h1 class="kz">${s ? '等房主同意' : '正在连接'}</h1><${Art} svg=${art.beast('bite')} kind="paper" /><p class="t">${s ? '请房主在手机上点“同意”。' : '如果一直连不上，请检查 WiFi。'}</p><div class="acts"><button class="btn bare" onClick=${leave}>回首页</button></div></main></div>`;
   const act = (btn, pick, ask) => conn.current.do('ans', { id: ask.id, k: ask.k, btn, pick });
   const needed = x => !g || g.over || (g.seats.find(y => y.s === x) || {}).alive; // 被流放的人收起手机没关系
   const offline = room.members.filter(m => m.seat && !m.on && m.id !== room.me.id && needed(m.seat));
@@ -162,10 +145,10 @@ function RoomScreen({ id, leave, rejoin }) {
     ${!lost && host && playing && gone && html`<p class="alert">${gone}掉线了，请他重新扫码。<button onClick=${() => setSheet('qr')}>二维码</button></p>`}
     ${room.claims.map(c => { const own = room.members.find(m => m.id === c.who) || {}; const at = c.seat ? `${c.seat} 号` : '原来'; return html`<p class="alert" key=${c.id}>${c.name}想接回 ${at}${own.name && own.name !== c.name ? `（${own.name}）` : ''}的座位。${own.on ? `${at}的手机还连着，先问清楚是不是同一个人。` : ''}<i> </i><span><button onClick=${() => reply(c, true)}>同意</button><button onClick=${() => reply(c, false)}>不同意</button></span></p>`; })}
     ${!g ? html`<${Lobby} s=${s} run=${run} start=${start} />`
-      : g.over && g.stage === 'over' ? html`<${Over} g=${g}>${host ? html`<button class="btn" onClick=${start}>再来一局</button><button class="btn line" onClick=${() => run('lobby')}>回等候室</button>` : html`<p class="hint">等 ${room.hostName}开下一局。</p>`}</${Over}>`
+      : g.over && g.stage === 'over' ? html`<${Over} g=${g}>${host ? html`<button class="btn" onClick=${start}>再来一局</button><button class="btn bare" onClick=${() => run('lobby')}>回等候室</button>` : html`<p class="hint">等 ${room.hostName}开下一局。</p>`}</${Over}>`
         : html`<${Table} g=${g} now=${now} act=${act}>
           ${host && g.paused && html`<button class="btn wide" onClick=${() => run('resume')}>继续</button>`}
-          ${!host && !room.me.seat && html`<button class="btn text" onClick=${back}>我有座位，要接着玩</button>`}</${Table}>`}
+          ${!host && !room.me.seat && html`<button class="link t" onClick=${back}>我有座位，要接着玩</button>`}</${Table}>`}
     ${sheet === 'menu' && html`<${Sheet} title="菜单" onClose=${() => setSheet('')}>
       <${Switch} on=${speaking} set=${v => { if (v) sound.unlock(); setVoice({ ...voice, [host ? 'host' : 'guest']: v }); store.set(host ? 'voice.host' : 'voice.guest', v); }} text="这部手机播放主持人的声音" hint="一般只开房主那一部。" />
       <div class="acts col">
@@ -206,7 +189,7 @@ function LocalScreen({ kind, first, leave, setup }) {
     <${TopBar} title=${phaseName(v)} g=${v} run=${run} noskip=${trying ? !!v.ask : ['deal', 'vote', 'ready'].includes(step)} onMenu=${() => setSheet('menu')} />
     ${mute && !v.paused && html`<${Mute} />`}
     ${!trying ? html`<${Solo} g=${g} touch=${touch} onAgain=${again} onSetup=${() => { store.del('solo.game'); setup(); }} />`
-      : g.over && g.stage === 'over' ? html`<${Over} g=${v}><button class="btn" onClick=${again}>再试一局</button><button class="btn line" onClick=${quit}>回首页</button></${Over}>`
+      : g.over && g.stage === 'over' ? html`<${Over} g=${v}><button class="btn" onClick=${again}>再试一局</button><button class="btn bare" onClick=${quit}>回首页</button></${Over}>`
         : html`<${Table} g=${v} now=${Date.now} act=${act} talk=${g.chat} tip=${tips ? coach(v) : ''}>${!!g.paused && html`<button class="btn wide" onClick=${() => { resume(g, Date.now()); touch(); }}>继续</button>`}</${Table}>`}
     ${sheet === 'menu' && html`<${Sheet} title="菜单" onClose=${() => setSheet('')}>
       <${Switch} on=${voice} set=${x => { if (x) sound.unlock(); setVoice(x); store.set('voice.solo', x); }} text="播放主持人的声音" />
@@ -302,6 +285,7 @@ function App({ back }) {
 
 if (native) sound.unlock(); // App 里不用先点一下就能出声
 
+art.frames();
 const root = document.getElementById('app');
 let booted = false;
 const boot = d => {

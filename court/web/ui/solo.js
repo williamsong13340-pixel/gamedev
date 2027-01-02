@@ -1,5 +1,5 @@
 // 不联网的两种玩法：一部手机放在桌子中间轮流用；自己先试一局，和电脑大臣玩。整局都在这部手机里算
-import { html, cls, useState, useEffect, useRef, useFresh, store, toast, Sheet, Choice } from './lib.js';
+import { html, useState, useEffect, useRef, useFresh, store, Sheet, Choice } from './lib.js';
 import * as art from './art.js';
 import { Art, Table } from './table.js';
 import { Over } from './over.js';
@@ -46,25 +46,24 @@ export function SoloSetup({ onStart, onBack }) {
   const [names, setNames] = useState(store.get('solo.names', []));
   const [rules, setRules] = useState(() => configure(RULES, store.get('solo.rules', {})));
   const [sheet, setSheet] = useState(false);
-  return html`<main class="page">
-    <header class="top"><button class="back" onClick=${onBack}>返回</button><h1>一部手机玩</h1></header>
-    <p class="lead">手机放在桌子中间当主持。要保密的时候，把手机交给那个人看。</p>
+  return html`<main class="page set">
+    <header class="bar"><h1>一部手机玩</h1><div><button class="link t" onClick=${onBack}>返回</button></div></header>
+    <p class="lead t">手机放在桌子中间当主持。要保密的时候，把手机交给那个人看。</p>
     <${Choice} text="几个人玩" value=${n} set=${x => { setN(x); store.set('solo.n', x); }} options=${COUNTS} />
     <${Cast} n=${n} />
-    <section class="names"><h2>按座位顺序写名字</h2><p class="hint">不写也能玩，只用号码。</p>
-      <div>${Array.from({ length: n }, (_, i) => html`<label key=${i}><span class="no"><b>${i + 1}</b></span><input maxlength="8" autocomplete="off" aria-label=${`${i + 1} 号的名字`} value=${names[i] || ''} onInput=${e => { const a = [...names]; a[i] = e.target.value; setNames(a); store.set('solo.names', a); }} /></label>`)}</div></section>
-    <div class="acts"><button class="btn line" onClick=${() => setSheet(true)}>规则</button><button class="btn" onClick=${() => onStart(soloDeal(Array.from({ length: n }, (_, i) => (names[i] || '').trim()), rules))}>发身份，开始</button></div>
+    <section class="names"><p class="t"><b>按座位顺序写名字</b><small>不写也能玩，只用号码。</small></p>
+      <div>${Array.from({ length: n }, (_, i) => html`<label key=${i}><b class="kz">${i + 1}</b><input maxlength="8" autocomplete="off" aria-label=${`${i + 1} 号的名字`} value=${names[i] || ''} onInput=${e => { const a = [...names]; a[i] = e.target.value; setNames(a); store.set('solo.names', a); }} /></label>`)}</div></section>
+    <div class="acts"><button class="btn bare narrow" onClick=${() => setSheet(true)}>规则</button><button class="btn" onClick=${() => onStart(soloDeal(Array.from({ length: n }, (_, i) => (names[i] || '').trim()), rules))}>发身份，开始</button></div>
     ${sheet && html`<${Rules} rules=${rules} solo set=${p => { const r = configure(rules, p); setRules(r); store.set('solo.rules', r); }} onClose=${() => setSheet(false)} />`}
   </main>`;
 }
 
 // 传手机：先确认是谁拿着，再给他看
-const Gate = ({ seat, name, why, onOpen, onBack }) => { const ready = useFresh(seat); return html`<main class="gate">
-  <${Art} svg=${art.seal()} kind="emblem" />
-  <h1>把手机交给 ${who(seat, name)}</h1>
-  <p class="hint">${why}</p>
-  <button class="btn wide" onClick=${() => ready() && onOpen()}>我是 ${no(seat)}</button>
-  ${onBack && html`<button class="btn text" onClick=${onBack}>点错了，返回</button>`}
+const Gate = ({ seat, name, why, onOpen }) => { const ready = useFresh(seat); return html`<main class="gate">
+  <h1 class="kz">把手机交给</h1>
+  <div class="door"><div class="inside"><${Art} svg=${art.person(seat, { sky: 'y' })} kind="fig" /><div class="name"><b class="kz">${no(seat)}</b>${name && html`<p class="t">${name}</p>`}</div></div></div>
+  <p class="t">${why}</p>
+  <div class="acts"><button class="btn wide" onClick=${() => ready() && onOpen()}>我是 ${no(seat)}</button></div>
 </main>`; };
 
 // ---------- 一部手机：玩的时候 ----------
@@ -79,11 +78,11 @@ export function Solo({ g, touch, onAgain, onSetup }) {
   const ready = useFresh(`${g.no}.${g.stage}.${!!g.paused}`);
   useEffect(() => { if (g.paused) setOpen(''); }, [!!g.paused]); // 停过以后，先确认是谁拿着手机
 
-  if (g.over && g.stage === 'over') return html`<${Over} g=${view(g, 0)}><button class="btn" onClick=${onAgain}>再来一局</button><button class="btn line" onClick=${onSetup}>换人数或名字</button></${Over}>`;
+  if (g.over && g.stage === 'over') return html`<${Over} g=${view(g, 0)}><button class="btn" onClick=${onAgain}>再来一局</button><button class="btn bare" onClick=${onSetup}>换人数或名字</button></${Over}>`;
   const put = seat => async (btn, pick) => { answer(g, seat, { id: g.no, btn, pick }, now()); touch(); };
 
-  if (!quiet && id === 'ready') return html`<main class="gate"><${Art} svg=${art.memorial('back')} kind="emblem" /><h1>把手机放回桌子中间</h1><p class="hint">大家一起看颁布的是哪一道。</p>
-    <button class="btn wide" onClick=${() => { if (!ready()) return; skip(g, now()); touch(); }}>放好了，翻开</button></main>`;
+  if (!quiet && id === 'ready') return html`<main class="gate"><h1 class="kz">放回桌子中间</h1><${Art} svg=${art.memorial('back')} kind="paper" /><p class="t">大家一起看颁布的是哪一道。</p>
+    <div class="acts"><button class="btn wide" onClick=${() => { if (!ready()) return; skip(g, now()); touch(); }}>放好了，翻开</button></div></main>`;
 
   // 要保密的步骤：把手机交给那个人
   if (!quiet && SECRET.includes(id) && list.length) {
@@ -101,7 +100,7 @@ export function Solo({ g, touch, onAgain, onSetup }) {
     const pass = n * 2 > list.length;
     const send = () => { if (!ready()) return; const step = g.no; for (const s of list) answer(g, s, { id: step, btn: v[s] ? 'yes' : 'no' }, now()); touch(); };
     return html`<${Table} g=${base} now=${now} solo marks=${Object.fromEntries(list.filter(s => v[s]).map(s => [s, '赞成']))} tap=${s => setYes({ no: g.no, v: { ...v, [s]: !v[s] } })}>
-      <div class="prompt"><h2>谁赞成？点一下他的座位</h2><p class="hint">大家先想好，数到三一起比：赞成的拇指朝上，反对的拇指朝下。</p>
+      <div class="prompt"><h2 class="t">谁赞成？点一下他的座位</h2><p class="hint t">大家先想好，数到三一起比：赞成的拇指朝上，反对的拇指朝下。</p>
         <div class="acts"><button class="btn wide" onClick=${send}>记好了：${n} 比 ${list.length - n}，${pass ? '通过' : '没通过'}</button></div></div></${Table}>`;
   }
   // 大家都能看的选择：直接在桌子中间点
@@ -115,8 +114,8 @@ export function Solo({ g, touch, onAgain, onSetup }) {
 // 忘了身份：选座位，再按住看
 export function Forgot({ g, onClose }) {
   const [s, setS] = useState(0);
-  if (!s) return html`<${Sheet} title="谁忘了身份？" onClose=${onClose}><div class="acts col">${g.order.filter(x => g.p[x].alive).map(x => html`<button class="btn line" onClick=${() => setS(x)}>${who(x, g.p[x].name)}</button>`)}</div></${Sheet}>`;
-  return html`<div class="over-all"><${Table} g=${{ ...view(g, s), paused: false, stage: 'deal', ask: { id: 'x', k: 'card', title: `${no(s)}的身份`, hint: '按住牌查看，别让旁边的人看到。', hold: true, btns: [{ id: 'ok', text: '我记住了' }] } }} now=${now} solo act=${async () => onClose()}><button class="btn text" onClick=${() => setS(0)}>选错人了</button></${Table}></div>`;
+  if (!s) return html`<${Sheet} title="谁忘了身份？" onClose=${onClose}><div class="acts col">${g.order.filter(x => g.p[x].alive).map(x => html`<button class="btn line name" onClick=${() => setS(x)}>${who(x, g.p[x].name)}</button>`)}</div></${Sheet}>`;
+  return html`<div class="over-all"><${Table} g=${{ ...view(g, s), paused: false, stage: 'deal', ask: { id: 'x', k: 'card', title: `${no(s)}的身份`, hint: '按住牌查看，别让旁边的人看到。', hold: true, btns: [{ id: 'ok', text: '我记住了' }] } }} now=${now} solo act=${async () => onClose()}><button class="link t" onClick=${() => setS(0)}>选错人了</button></${Table}></div>`;
 }
 
 // ---------- 自己先试一局 ----------
@@ -180,4 +179,3 @@ export function coach(v) {
     default: return '';
   }
 }
-export { cls, toast };
