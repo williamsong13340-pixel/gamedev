@@ -5,7 +5,8 @@ import { TopBar } from './ui/bar.js';
 import { Over } from './ui/over.js';
 import { HowTo, Help } from './ui/setup.js';
 import { Home, Join, Lobby, NameSheet, QR, useAddress } from './ui/lobby.js';
-import { SoloSetup, Solo, Forgot, TrySheet, useLocal, saved, soloDeal, tryDeal, boss, drive, coach } from './ui/solo.js';
+import { SoloSetup, Solo, Forgot, TrySheet, useLocal, saved, soloDeal, tryDeal, boss } from './ui/solo.js';
+import { drive, coach } from './ui/practice.js';
 import { Room, post, net } from './ui/net.js';
 import * as sound from './ui/sound.js';
 import * as art from './ui/art.js';
@@ -140,13 +141,13 @@ function RoomScreen({ id, leave, rejoin }) {
   const quit = () => { const said = conn.current.do('leave').then(leave, e => (e.status === 400 ? toast(e.message) : leave())); if (lost) leave(); return said; }; // 刚好开局了，房间不让走，就留下；连不上的时候不用等
   return html`<div class="app">
     <${TopBar} title=${g ? phaseName(g) : `房间 ${room.code}`} g=${g} run=${host ? run : null} onMenu=${() => setSheet('menu')} />
-    ${lost && html`<p class="alert">连接断了，正在重新连。</p>`}
+    ${lost && html`<p class="alert lost">连接断了，正在重新连。</p>`}
     ${!lost && !host && !room.hostOn && html`<p class="alert">${room.hostName}（房主）掉线了。<button onClick=${() => { quiet = false; sound.load(); sound.unlock(); run('takeover'); }}>我来当房主</button></p>`}
     ${mute && html`<${Mute} />`}
     ${!lost && host && playing && gone && html`<p class="alert">${gone}掉线了，请他重新扫码。<button onClick=${() => setSheet('qr')}>二维码</button></p>`}
     ${room.claims.map(c => { const own = room.members.find(m => m.id === c.who) || {}; const at = c.seat ? `${c.seat} 号` : '原来'; return html`<p class="alert" key=${c.id}>${c.name}想接回 ${at}${own.name && own.name !== c.name ? `（${own.name}）` : ''}的座位。${own.on ? `${at}的手机还连着，先问清楚是不是同一个人。` : ''}<i> </i><span><button onClick=${() => reply(c, true)}>同意</button><button onClick=${() => reply(c, false)}>不同意</button></span></p>`; })}
     ${!g ? html`<${Lobby} s=${s} run=${run} start=${start} />`
-      : g.over && g.stage === 'over' ? html`<${Over} g=${g}>${host ? html`<button class="btn" onClick=${start}>再来一局</button><button class="btn bare" onClick=${() => run('lobby')}>回等候室</button>` : html`<p class="hint">等 ${room.hostName}开下一局。</p>`}</${Over}>`
+      : g.over && g.stage === 'over' ? html`<${Over} g=${g}>${host ? html`<button class="btn" onClick=${start}>再来一局</button><button class="btn bare" onClick=${() => run('lobby')}>回等候室</button>` : html`<p class="hint">等 ${room.hostName}开下一局。</p>${!room.me.seat && html`<button class="btn" onClick=${() => run('sit', { seat: 1 })}>下一局我也玩</button>`}`}</${Over}>`
         : html`<${Table} g=${g} now=${now} act=${act}>
           ${host && g.paused && html`<button class="btn wide" onClick=${() => run('resume')}>继续</button>`}
           ${!host && !room.me.seat && html`<button class="link t" onClick=${back}>我有座位，要接着玩</button>`}</${Table}>`}
@@ -157,11 +158,11 @@ function RoomScreen({ id, leave, rejoin }) {
         ${host && g && html`<button class="btn line" onClick=${() => setSheet('qr')}>二维码（给掉线的人）</button>`}
         ${host && playing && html`<button class="btn line" onClick=${() => setSheet('end')}>结束这一局</button>`}
         ${(!g || g.over || !room.me.seat) && html`<button class="btn line" onClick=${() => setSheet('leave')}>离开房间</button>`}
-      </div></${Sheet}>`}
+      </div>${playing && !host && !!room.me.seat && html`<p class="hint">玩到一半不能离开房间。真的有事要走，请房主点“结束这一局”。</p>`}</${Sheet}>`}
     ${sheet === 'leave' && html`<${Confirm} title="离开房间？" text=${!host ? '想回来的话，要重新扫码。' : room.members.length < 2 ? '离开以后，房间就关了。' : `离开以后，由别的人当房主${native ? '，你也不能再从 App 回到这个房间' : ''}。`} yes="离开" bad onYes=${quit} onClose=${() => setSheet('')} />`}
-    ${off && html`<${Confirm} title=${`${off}掉线了`} text="他的手机没有连上，开始以后大家要停下来等他。最好先请他重新打开网页，或者重新扫码。" yes="照样开始" no="等一等" onYes=${() => run('start')} onClose=${() => setOff(null)} />`}
+    ${off && html`<${Confirm} title="有人掉线了" text=${`${off}的手机没有连上，开始以后大家要停下来等他。最好先请他重新打开网页，或者重新扫码。`} yes="照样开始" no="等一等" onYes=${() => run('start')} onClose=${() => setOff(null)} />`}
     ${sheet === 'how' && html`<${HowTo} n=${g ? g.n : Math.max(5, room.members.filter(m => m.seat).length)} onClose=${() => setSheet('')} />`}
-    ${sheet === 'qr' && html`<${Sheet} title=${`房间 ${room.code}`} onClose=${() => setSheet('')}>${addr.url ? html`<div class="qr-big"><${QR} text=${`${addr.url}/?r=${room.code}`} /></div><p class="lead">${addr.url}</p>` : html`<p class="lead">没有网络。</p>`}<p class="hint">掉线的人重新扫码，选自己的座位，你点同意就能接着玩。</p></${Sheet}>`}
+    ${sheet === 'qr' && html`<${Sheet} title=${`房间 ${room.code}`} onClose=${() => setSheet('')}>${addr.url ? html`<div class="qr-big"><${QR} text=${`${addr.url}/?r=${room.code}`} /></div><p class="lead">${addr.url}</p>${addr.more && html`<button class="link" onClick=${addr.next}>换一个地址</button>`}` : html`<p class="lead">没有网络。</p>`}<p class="hint">掉线的人重新扫码，选自己的座位，你点同意就能接着玩。</p></${Sheet}>`}
     ${sheet === 'end' && html`<${Confirm} title="结束这一局？" text="大家会回到等候室，这局不算输赢。" yes="结束" bad onYes=${() => run('lobby')} onClose=${() => setSheet('')} />`}
   </div>`;
 }

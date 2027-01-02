@@ -7,9 +7,8 @@ import { Cast, Rules } from './setup.js';
 import { no, who } from './words.js';
 import { newGame, answer, tick, skip, pause, resume, view, waiting, RULES } from '../core/engine.js';
 import { configure } from '../core/config.js';
-import { MIN, MAX, DANGER, TRIES } from '../core/cards.js';
-import { lineMs } from '../core/lines.js';
-import { BOT_NAMES, decide, claims } from '../core/bots.js';
+import { MIN, MAX } from '../core/cards.js';
+import { BOT_NAMES } from '../core/bots.js';
 
 const now = () => Date.now();
 const COUNTS = Array.from({ length: MAX - MIN + 1 }, (_, i) => [MIN + i, MIN + i]);
@@ -21,7 +20,7 @@ export const saved = key => {
   pause(g, g.saved || now());
   return g;
 };
-export const soloDeal = (names, rules) => newGame({ names, rules: { ...configure(RULES, rules), voteSec: 0, ghost: false, solo: true }, now: now() });
+export const soloDeal = (names, rules) => newGame({ names, rules: { ...configure(RULES, rules), voteSec: 0, pickSec: 0, ghost: false, solo: true }, now: now() });
 export const tryDeal = (n, name) => ({ ...newGame({ names: [name || '你', ...BOT_NAMES.slice(0, n - 1)], rules: {}, now: now() }), human: 1, chat: [] });
 export const boss = { skip: g => skip(g, now()), pause: g => pause(g, now()), resume: g => resume(g, now()) };
 
@@ -116,7 +115,7 @@ export function Solo({ g, touch, onAgain, onSetup }) {
 export function Forgot({ g, onClose }) {
   const [s, setS] = useState(0);
   if (!s) return html`<${Sheet} title="谁忘了身份？" onClose=${onClose}><div class="acts col">${g.order.filter(x => g.p[x].alive).map(x => html`<button class="btn line name" onClick=${() => setS(x)}>${who(x, g.p[x].name)}</button>`)}</div></${Sheet}>`;
-  return html`<div class="over-all"><${Table} g=${{ ...view(g, s), paused: false, stage: 'deal', ask: { id: 'x', k: 'card', title: `${no(s)}的身份`, hint: '按住牌查看，别让旁边的人看到。', hold: true, btns: [{ id: 'ok', text: '我记住了' }] } }} now=${now} solo act=${async () => onClose()}><button class="link t" onClick=${() => setS(0)}>选错人了</button></${Table}></div>`;
+  return html`<div class="over-all"><${Table} g=${{ ...view(g, s), paused: false, stage: 'deal', ask: { id: 'x', k: 'card', title: `${no(s)}的身份`, hint: '按住大门查看，别让旁边的人看到。', hold: true, btns: [{ id: 'ok', text: '我记住了' }] } }} now=${now} solo act=${async () => onClose()}><button class="link t" onClick=${() => setS(0)}>选错人了</button></${Table}></div>`;
 }
 
 // ---------- 自己先试一局 ----------
@@ -126,57 +125,4 @@ export function TrySheet({ onStart, onClose }) {
     <p class="lead">你坐 1 号，其他人由电脑来当。每一步都有提示，适合第一次玩。</p>
     <${Choice} text="一共几个人" value=${n} set=${setN} options=${COUNTS} /><${Cast} n=${n} />
     <div class="acts"><button class="btn wide" onClick=${() => onStart(tryDeal(n, store.get('name', '')))}>开始</button></div></${Sheet}>`;
-}
-
-// 电脑大臣什么时候行动：等主持人说完，再想一会儿
-let plan = null;
-export function drive(g) {
-  if (g.paused || g.over) return false;
-  const e = g.past[g.past.length - 1];
-  // 奏折颁布以后、查到底细以后，他们会说自己看到了什么
-  const mark = e && (e.kind && g.stage === 'laid' ? `${e.r}a` : e.power && e.power.s && e.secret && e.secret.camp && g.stage !== 'told' ? `${e.r}b` : '');
-  let moved = false;
-  if (mark && g.spoke !== mark) {
-    g.spoke = mark;
-    g.chat = claims(mark.endsWith('a') ? { ...e, power: null } : e, s => g.p[s].role !== 'zhong', g.human, Math.random);
-    moved = true;
-  }
-  if (['vote', 'draw'].includes(g.stage) && g.chat.length) { g.chat = []; moved = true; }
-  const list = waiting(g).filter(s => s !== g.human);
-  if (!list.length) return moved;
-  const t = now();
-  if (!plan || plan.no !== g.no || plan.began !== g.began) {
-    const quiet = Math.max(t, g.say.at + g.say.lines.reduce((ms, l) => ms + lineMs(l) + 120, 0));
-    const wait = { deal: [0, 900], vote: [500, 3500], name: [2500, 4500] }[g.stage] || [1500, 3000];
-    plan = { no: g.no, began: g.began, at: Object.fromEntries(list.map(s => [s, (g.stage === 'deal' ? t : quiet) + wait[0] + Math.random() * (wait[1] - wait[0])])) };
-  }
-  for (const s of list) if (t >= plan.at[s]) { const v = view(g, s); answer(g, s, { id: g.no, k: v.ask.k, ...decide(v, Math.random) }, t); return true; }
-  return moved;
-}
-
-// 每一步的提示：只在这种玩法里有
-export function coach(v) {
-  const { me, ask } = v;
-  const evil = me.camp === 'bad';
-  const danger = v.laid.bad.length >= DANGER;
-  const boss_ = me.mates.find(m => m.role === 'xiang');
-  if (!me.alive) return '你被流放了。看他们怎么玩完这一局，也可以点右上角的菜单结束。';
-  if (v.stage === 'laid' || v.stage === 'over') return '';
-  if (!ask) {
-    if (v.stage === 'name' && v.past.length > 1) return '真的玩的时候，这段时间大家会讨论：上一轮的两个人说自己看到了什么，谁在说谎。';
-    return '';
-  }
-  switch (ask.k) {
-    case 'name': return me.role === 'chen' && danger && boss_ && ask.from.includes(boss_.s) ? `已经有三道奸计了。让 ${no(boss_.s)}当上宰相，你们马上就赢。` : evil ? '你是奸党：可以提名同伴，也可以先装好人，提名别人。' : danger ? '已经有三道奸计了：选到奸相，奸党马上就赢。选一个你信得过的人。' : '选一个你觉得可靠的人。颜色变暗的人现在不能选。';
-    case 'vote': return v.fails === TRIES - 1 ? '这次再不通过，就会直接颁布最上面的一道，多半是奸计。' : danger && !evil ? `想一想：${no(v.aide)}会不会是奸相？他是的话，通过以后奸党马上就赢。` : '赞成，就让他们两个去选奏折。反对，就换下一个人掌印。';
-    case 'draw': return evil ? '你可以压下良策，再说自己抽到三道奸计。做多了会被怀疑。' : '你是忠臣：压下奸计，把良策留给宰相。';
-    case 'issue': return evil ? '你可以颁布奸计，再说他给你的两道都是奸计。' : ask.cards.includes('good') ? '你是忠臣：颁布良策。' : '两道都是奸计，没办法，只能颁布一道。大家会怀疑你。';
-    case 'veto': return '都压下的话，这一轮什么也不颁布，但是算一次没通过。';
-    case 'peek': return '记住这三道：下一个掌印的人就会抽到它们。';
-    case 'check': return evil ? '你是奸党：查完以后，可以说真话，也可以冤枉他。' : '查一个你最拿不准的人。';
-    case 'told': return '这个结果只有你知道。真的玩的时候，你可以告诉大家，也可以不说。';
-    case 'pass': return evil ? '可以交给同伴，也可以交给一个容易骗的人。' : '交给你最信得过的人。';
-    case 'exile': return evil ? '流放一个忠臣，你们的人就更多了。' : '流放你觉得最像奸相的人。流放对了，忠臣马上就赢。';
-    default: return '';
-  }
 }

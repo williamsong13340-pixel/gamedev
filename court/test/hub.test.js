@@ -89,6 +89,13 @@ test('存盘再读回来，接着玩到结束，再开下一局', async () => {
   }
   assert(over); assert((await m.see(3)).game.past.some(e => e.secret)); assert.equal((await m.act(0, 'start')).s, 200); const v = await m.see(1); assert.equal(v.game.stage, 'deal'); assert.deepEqual(v.game.past, []);
 });
+test('旁观进来的朋友：多摆一个空座位给他坐，看结果的时候也能报名下一局', async () => {
+  const w = world(); const m = await room(w, 5); assert.equal((await m.see(0)).room.n, 5); await m.act(0, 'start');
+  const late = (await w.post('/api/join', { r: m.r, name: '来晚了', watch: true })).t; m.T.push(late); let v = await m.by(late); assert.equal(v.room.me.seat, 0); assert.equal(v.room.n, 6); assert.equal((await m.act(5, 'sit', { seat: 6 })).s, 400);
+  await m.act(0, 'lobby'); v = await m.by(late); assert.equal(v.room.n, 6); assert.equal((await m.act(5, 'sit', { seat: 6 })).s, 200); v = await m.by(late); assert.equal(v.room.me.seat, 6); assert.equal(v.room.n, 6);
+  await m.act(0, 'sit', { seat: 0 }); v = await m.see(1); assert.equal(v.room.n, 5); // 房主自己不玩，不用多摆
+  const x = world(); const k = await room(x, 11); assert.equal((await k.see(0)).room.n, 10); // 最多还是十个
+});
 test('乱七八糟的请求不会让程序出错', async () => {
   const w = world(); const m = await room(w); await m.act(0, 'start');
   for (const a of ['constructor', '__proto__', 'toString', '', null, {}, 'ans', 'day', 'claim', 'sit']) for (const more of [{}, { id: {}, btn: [], pick: 'x' }, { k: '__proto__', s: 'NaN' }, { seat: 1.5 }]) { const x = await m.act(1, a, more); assert.notEqual(x.s, 500, JSON.stringify([a, more, x])); }

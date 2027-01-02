@@ -17,7 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, '..', 'web')
 OUT = os.path.join(WEB, 'kezi.woff2')
 # 会用到刻字的文件（主持人的台词用手机自带的字体，不用刻）
-FILES = ['app.js', 'index.html', 'core/cards.js', 'core/engine.js'] + [f'ui/{f}' for f in ('art.js', 'bar.js', 'draw.js', 'lib.js', 'lobby.js', 'over.js', 'setup.js', 'solo.js', 'table.js', 'words.js')]
+FILES = ['app.js', 'index.html', 'core/cards.js', 'core/engine.js'] + [f'ui/{f}' for f in ('art.js', 'bar.js', 'draw.js', 'lib.js', 'lobby.js', 'over.js', 'practice.js', 'setup.js', 'solo.js', 'table.js', 'words.js')]
 UPM = 1000
 
 

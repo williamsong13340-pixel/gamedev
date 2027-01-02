@@ -219,11 +219,11 @@ const pick1 = (title, hint, from, ok) => ({ title, hint, from, btns: [{ id: 'ok'
 // 每种问题：ask 给界面看的内容，act 处理回答，late 时间到了（或者房主跳过）怎么办
 const ITEM = {
   card: {
-    ask: () => ({ title: '看清自己的身份', hint: '按住牌查看，别让旁边的人看到。', hold: true, btns: [{ id: 'ok', text: '我记住了', tone: 'go' }] }),
+    ask: () => ({ title: '看清自己的身份', hint: '按住大门查看，别让旁边的人看到。', hold: true, btns: [{ id: 'ok', text: '我记住了', tone: 'go' }] }),
     act: () => {},
   },
   name: {
-    ask: g => ({ ...pick1('提名一位宰相', '可以先听大家说，再决定。', nominees(g), '提名他'), off: Object.fromEntries(barred(g).filter(s => s !== g.chair).map(s => [s, '上一任'])) }),
+    ask: g => ({ ...pick1('提名一位宰相', g.round === 1 ? '掌印的人和宰相一起定这一轮的奏折。先听大家说。' : toTell(g) ? '先听上一轮的两个人说说看到了什么，再决定。' : '可以先听大家说，再决定。', nominees(g), '提名他'), off: Object.fromEntries(barred(g).filter(s => s !== g.chair).map(s => [s, '上一任'])) }),
     act: (g, s, it, btn, x) => nominate(g, x),
     late: g => nominate(g, pickOne(g, nominees(g))),
   },
@@ -253,7 +253,7 @@ const ITEM = {
   },
   veto: {
     ask: g => ({
-      title: `${g.aide} 号想把两道都压下`, hint: '同意的话，这一轮什么也不颁布，算一次没通过。',
+      title: `${g.aide} 号想把两道都压下`, hint: g.fails >= TRIES - 1 ? '已经两次没通过。同意的话，就直接颁布最上面的一道。' : '同意的话，这一轮什么也不颁布，算一次没通过。',
       btns: [{ id: 'yes', text: '同意', tone: 'go' }, { id: 'no', text: '不同意', tone: 'mute' }],
     }),
     act: (g, s, it, btn) => vetoed(g, btn === 'yes'),
@@ -283,6 +283,8 @@ const ITEM = {
   },
 };
 const checkable = (g, s) => others(g, s).filter(x => !g.p[x].checked);
+// 上一轮的两个人看过奏折，而且都还能说话：该他们先说说看到了什么
+const toTell = g => { const e = g.past[g.past.length - 2]; return !!e && !!e.kind && !e.chaos && g.p[e.chair].alive && g.p[e.aide].alive; };
 
 // ---------- 一轮里发生的事 ----------
 function nominate(g, x) {
@@ -335,6 +337,7 @@ function refill(g) {
   g.deck = shuffle(g, [...g.deck, ...g.drop]);
   g.drop = [];
   now_(g).mixed = true;
+  if (g.fresh && g.fresh.r === g.round) g.fresh.mixed = true; // 颁布的大画面上告诉大家
 }
 function finish(g, win, why, ...beats) {
   g.over = { win, why, seats: all(g).filter(s => campOf(g, s) === win) };
@@ -447,6 +450,7 @@ export function view(g, seat) {
     laid: g.laid, powers: powers(g.n), fails: g.fails, deck: g.deck.length, drop: g.drop.length, fresh: g.fresh,
     tally: e && e.votes && SHOW_VOTES.includes(g.stage) ? { votes: e.votes, pass: e.pass, absent: e.absent || [] } : null,
     past: g.rules.record || end ? g.past.map(open) : [],
+    tell: g.stage === 'name' && toTell(g),
     seats: all(g).map(s => {
       const p = g.p[s];
       const x = { s, name: p.name, alive: p.alive };

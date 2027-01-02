@@ -2,6 +2,7 @@
 @font-face { font-family: Kezi; src: url(kezi.woff2) format('woff2'); font-display: swap; }
 
 :root {
+  color-scheme: only light; /* 有的浏览器会自己把网页变暗，字就看不清了 */
   --zhi: #fff0d2;   /* 纸：脸、手，没上色的地方 */
   --huang: #f9b418; /* 槐黄 */
   --hong: #ee4c1f;  /* 橘红 */
@@ -18,7 +19,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { background: var(--zhi); color: var(--mo); font: 600 16px/1.45 var(--sans); overscroll-behavior: none; -webkit-user-select: none; user-select: none; }
 svg { display: block; overflow: visible; }
 button, input { font: inherit; color: inherit; }
-button { background: none; border: 0; cursor: pointer; touch-action: manipulation; }
+button { background: none; border: 0; cursor: pointer; touch-action: manipulation; align-items: stretch; /* 老一点的手机浏览器默认不是这个，座位上的脸会变成 0 宽 */ }
 button:disabled { cursor: default; }
 ol, ul { list-style: none; }
 i, em { font-style: normal; }
@@ -39,7 +40,7 @@ h1, h2, h3 { font-size: inherit; font-weight: inherit; }
 [data-scene='good'] .app, [data-paper='r'] .app { --ground: var(--pl-r); }
 [data-scene='bad'] .app { --ground: var(--pl-p); }
 [data-paper='y'] .app { --ground: var(--pl-y); }
-.app > main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.app > main, .over-all > main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 
 /* ---------- 印出来的按钮 ---------- */
 .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 54px; min-width: 0; padding: 0 2px; border: 15px solid transparent; border-width: 12px 15px; border-image: var(--pl-y) 20 fill / 16px stretch; font-family: var(--kezi); font-weight: 400; font-size: 20px; line-height: 1.05; white-space: nowrap; }
@@ -64,6 +65,7 @@ h1, h2, h3 { font-size: inherit; font-weight: inherit; }
 .tool { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 50px; height: 48px; font-size: 13px; line-height: 1.1; color: var(--zhi); position: relative; z-index: 6; }
 .tool .art { width: 17px; height: 17px; margin-bottom: 3px; color: var(--huang); }
 .alert { flex: none; position: relative; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; padding: 5px 10px; background: var(--zhi); border-bottom: 5px solid var(--mo); font-size: 15px; }
+.alert.lost { z-index: 31; } /* 大画面出来的时候也要看得到 */
 .alert i { flex: 1; }
 .alert button { min-height: 44px; padding: 0 8px; font-weight: 800; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
 
@@ -82,7 +84,7 @@ h1, h2, h3 { font-size: inherit; font-weight: inherit; }
 .join { gap: 10px; padding-left: 20px; padding-right: 20px; }
 .join .emblem { width: 130px; height: 130px; margin: 5vh auto 0; flex: none; }
 .join .title { text-align: center; }
-.join h1 { font-size: 46px; padding: 0 0 6px; }
+.join h1 { font-size: min(12vw, 46px); padding: 0 0 6px; }
 .pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .pick .btn { flex-wrap: wrap; white-space: normal; } .pick small { margin-left: 6px; font-size: 14px; }
 .form { display: flex; flex-direction: column; gap: 14px; }
 .field { display: block; }
@@ -121,8 +123,11 @@ h1, h2, h3 { font-size: inherit; font-weight: inherit; }
 
 /* ---------- 玩的时候按住看 ---------- */
 .peek-over { position: fixed; inset: 0; z-index: 40; max-width: none; min-height: 0; gap: 8px; padding: calc(16px + var(--top)) max(16px, calc(50vw - 224px)) calc(16px + var(--low)); background: var(--zhi); pointer-events: none; }
-.facts { flex: none; background: var(--zhi); border: 4px solid var(--mo); padding: 6px 10px; font-size: 15px; max-height: 34vh; overflow: hidden; }
+.facts { flex: none; background: var(--zhi); border: 4px solid var(--mo); padding: 6px 10px; font-size: 15px; max-height: 58vh; overflow: hidden; }
 .facts b { margin-right: 6px; }
+.peek-over .door { min-height: 130px; } /* 看到过的很多的时候，牌缩小一点 */
+/* 一部手机：有人忘了身份，单独一页盖在桌面上 */
+.over-all { position: fixed; inset: 0; z-index: 40; max-width: none; min-height: 0; overflow: auto; padding: calc(9px + var(--top)) max(9px, calc(50vw - 231px)) calc(9px + var(--low)); background: var(--zhi); }
 
 /* ---------- 桌面 ---------- */
 .say { flex: none; display: flex; align-items: center; gap: 8px; min-height: 54px; padding: 3px 10px 5px 8px; background: var(--hong); border-bottom: 5px solid var(--mo); font-size: 16px; line-height: 1.25; font-weight: 700; }
@@ -131,10 +136,11 @@ h1, h2, h3 { font-size: inherit; font-weight: inherit; }
 .said span { display: inline-block; }
 .time { font-size: 30px; }
 .time.hot { background: var(--mo); color: var(--huang); padding: 2px 8px 4px; }
+.slot .time { margin-left: 8px; font-size: 24px; }
 .wait { flex: none; text-align: center; font-size: 13px; line-height: 1.1; }
 .wait b { display: block; font-size: 24px; }
 
-.ring { flex: 1 1 0; display: grid; grid-template-columns: clamp(76px, 22.6vw, 100px) minmax(0, 1fr) clamp(76px, 22.6vw, 100px); gap: 8px; padding: 8px 4px 6px; min-height: 276px; }
+.ring { flex: 1 1 0; display: grid; grid-template-columns: clamp(76px, 22.6vw, 100px) minmax(0, 1fr) clamp(76px, 22.6vw, 100px); grid-template-rows: 100%; gap: 8px; padding: 8px 4px 6px; min-height: 276px; } /* 那一行要写明 100%：老一点的苹果手机会按整个屏幕的高度去算 */
 .many .ring { min-height: 320px; }
 .crowd .ring { min-height: 350px; gap: 6px 8px; }
 .side { display: grid; grid-auto-rows: minmax(0, 1fr); gap: 8px; min-height: 0; }
@@ -166,6 +172,7 @@ h1, h2, h3 { font-size: inherit; font-weight: inherit; }
 .ballot { position: relative; z-index: 2; flex: none; margin: -18px -6px -3px; height: clamp(38px, 6vh, 50px); animation: stamp .22s cubic-bezier(.2, .8, .3, 1) both; }
 .ballot .stamp { height: 100%; }
 .ballot.absent { opacity: .75; }
+.many .know + .ballot { z-index: 8; height: 30px; margin-top: -10px; } /* 人多、座位矮：票和“查过底细”都要看得到 */
 .tally .pic > .seal, .tally .pic > .pointing { bottom: 14px; }
 @keyframes stamp { from { transform: scale(1.7); opacity: 0; } }
 
@@ -205,6 +212,7 @@ h1, h2, h3 { font-size: inherit; font-weight: inherit; }
 .count .seal { height: 100%; } .count .seal > svg { width: auto; }
 .result h2.kz { font-size: min(10.6vw, 46px); line-height: 1.25; white-space: nowrap; }
 .foot { display: flex; justify-content: center; gap: 6px; }
+.foot .link { white-space: nowrap; }
 .peek { touch-action: none; -webkit-touch-callout: none; }
 .talk { text-align: left; font-size: 16px; display: flex; flex-direction: column; gap: 4px; padding: 2px 0 4px; }
 .talk li { display: flex; gap: 8px; align-items: center; background: var(--zhi); border: 3px solid var(--mo); }
@@ -214,6 +222,7 @@ h1, h2, h3 { font-size: inherit; font-weight: inherit; }
 .coach b { margin-right: 6px; padding: 0 5px; background: var(--mo); color: var(--huang); }
 
 /* ---------- 等候室 ---------- */
+.table.lobby .ring { flex: 1 0 auto; }
 .mid { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; min-width: 0; font-size: 15px; }
 .mid .big { font-size: 18px; }
 .scan { width: 100%; max-width: 190px; border: 5px solid var(--mo); background: #fff; position: relative; z-index: 6; }
@@ -301,7 +310,7 @@ h1, h2, h3 { font-size: inherit; font-weight: inherit; }
 .cast i { position: absolute; z-index: 7; top: 0; right: 0; padding: 0 6px; font-size: 13px; font-weight: 800; background: var(--mo); color: var(--zhi); }
 .cast .who { display: flex; align-items: center; justify-content: center; gap: 5px; height: 26px; padding: 0 3px; font-size: 15px; font-weight: 700; white-space: nowrap; }
 .cast .who b { font-size: 21px; line-height: 1; color: var(--huang); }
-.cast .nm { min-width: 0; overflow: hidden; } .cast .n5 { font-size: 11px; line-height: 1; white-space: normal; word-break: break-all; text-align: left; }
+.cast .nm { min-width: 0; overflow: hidden; } .four .n4 { font-size: 12.5px; letter-spacing: -.3px; } .cast .n5 { font-size: 11px; line-height: 1; white-space: normal; word-break: break-all; text-align: left; }
 .five { gap: 4px; } .five .who { padding: 0; } .five .n4 { font-size: 12.5px; letter-spacing: -.3px; } .five li { border-width: 3px; } .five em { font-size: 22px; }
 .five .who b { position: absolute; z-index: 7; left: 0; top: 0; min-width: 23px; height: 25px; line-height: 23px; background: var(--mo); }
 .five i { top: auto; bottom: 56px; left: 0; right: 0; padding: 0; }
@@ -393,11 +402,15 @@ h1, h2, h3 { font-size: inherit; font-weight: inherit; }
 .crowd .seat .know { line-height: 15px; border-bottom-width: 2px; }
 @media (min-height: 691px) { .crowd .seat .tag { bottom: 25px; } }
 
+/* ---------- 窄屏幕 ---------- */
+@media (max-width: 374px) { .foot .link { padding: 0 8px; } .four .n4 { font-size: 11.5px; } }
+@media (max-width: 344px) { .track li { gap: 1px; } .track.bad .sq { flex-basis: 34px; } .track .w, .track .pile .w { font-size: 12px; } .track .pile .em { width: 14px; } }
+
 /* ---------- 竖过来、提示条、刚打开 ---------- */
 .toast { position: fixed; z-index: 90; left: 50%; bottom: calc(84px + var(--low)); transform: translate(-50%, 20px); width: max-content; max-width: 88vw; padding: 10px 16px; background: var(--mo); color: var(--zhi); border: 3px solid var(--huang); font-size: 17px; text-align: center; opacity: 0; pointer-events: none; transition: .18s; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .upright { display: none; }
-@media (orientation: landscape) and (max-height: 430px) { .upright { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: var(--huang); font-size: 24px; } }
+@media (orientation: landscape) and (max-height: 430px) and (min-width: 560px) and (pointer: coarse) { .upright { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: var(--huang); font-size: 24px; } }
 .boot { padding: 40vh 24px 0; text-align: center; }
 .boot button { text-decoration: underline; }
 

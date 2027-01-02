@@ -6,7 +6,7 @@ import { Art } from './table.js';
 const Tool = ({ k, text, onClick }) => html`<button class="tool" onClick=${onClick}><${Art} svg=${art.sign(k)} kind="sign" />${text}</button>`;
 
 // 跳过会怎样，每一步不一样
-const SKIP = { deal: '还没看身份的人，这一步直接过去。', name: '会随机提名一个人。', vote: '还没投的人算反对。', draw: '会随机压下一道。', issue: '会随机颁布一道。', veto: '算不同意。', check: '会随机查一个人。', pass: '按座位顺序，由下一个人掌印。', exile: '会随机流放一个人。' };
+const SKIP = { deal: '还没看身份的人，这一步直接过去。', name: '会随机提名一个人。', vote: '还没投的人算反对。', draw: '会随机压下一道。', issue: '会随机颁布一道。', veto: '算不同意。', peek: '掌印的人还没看的话，这一步直接过去。', told: '掌印的人还没看的话，这一步直接过去。', check: '会随机查一个人。', pass: '按座位顺序，由下一个人掌印。', exile: '会随机流放一个人。' };
 export function TopBar({ title, g, run, noskip, onMenu }) {
   const [ask, setAsk] = useState(null); // 正在问要不要跳过哪一步
   const last = useRef(0);

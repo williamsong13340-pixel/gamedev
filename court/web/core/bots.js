@@ -72,7 +72,10 @@ export function decide(v, r) {
       const cheat = evil ? (last ? 1 : me.role === 'chen' ? 0.75 : 0.3) : 0;
       return out(at(r() < cheat ? 'bad' : 'good'));
     }
-    case 'veto': return { btn: r() < (evil ? 0.25 : 0.75) ? 'yes' : 'no' };
+    case 'veto': { // 交给宰相的是哪两道，自己知道：忠臣给过良策就不同意，奸党给过奸计就不同意
+      const f = me.facts[me.facts.length - 1];
+      return { btn: f.cards.some((c, i) => i !== f.held && c === (evil ? 'bad' : 'good')) ? 'no' : 'yes' };
+    }
     case 'check': return out(by(ask.from, s => -Math.abs(Math.min(d[s], 8)))[0]);
     case 'pass': return out(by(ask.from, s => (evil ? (mate(s) ? -3 : d[s]) : d[s]))[0]);
     case 'exile': return out(by(ask.from, s => (evil ? (mate(s) ? 50 : d[s]) : -d[s]))[0]);
@@ -104,7 +107,7 @@ export function claims(e, evil, me, r) {
   if (e.kind !== 'bad') return out;
   const hid = x.cards[x.held] === 'good'; // 掌印的人压下了良策
   const chose = x.hand.includes('good'); // 宰相手里有良策，却颁布了奸计
-  if (e.chair !== me) out.push({ s: e.chair, text: evil(e.chair) && hid ? `我抽到${pile(['bad', 'bad', 'bad'])}。` : chose ? `我抽到${pile(x.cards)}，给了他一道良策！` : `我抽到${pile(x.cards)}。` });
+  if (e.chair !== me) out.push({ s: e.chair, text: evil(e.chair) && (hid || (chose && evil(e.aide))) ? `我抽到${pile(['bad', 'bad', 'bad'])}。` : chose ? `我抽到${pile(x.cards)}，给了他一道良策！` : `我抽到${pile(x.cards)}。` });
   if (e.aide !== me) out.push({ s: e.aide, text: chose ? (evil(e.aide) ? '给我的两道都是奸计。' : '我选错了。') : '给我的两道都是奸计。' });
   return out;
 }

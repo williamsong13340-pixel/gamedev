@@ -90,9 +90,9 @@ export function createHub({ now = Date.now, maxRooms = 300 } = {}) {
     room.claims = room.claims.filter(c => !test(c));
   }
 
-  // 来几个人就有几个座位：最少摆 5 个，最多 10 个。有人走了，后面的人往前挪
+  // 来几个人就有几个座位：最少摆 5 个，最多 10 个。有人走了，后面的人往前挪。有人还没座位（旁观进来的朋友），就多摆一个空的给他坐
   const seated = room => room.members.filter(m => m.seat).sort((a, b) => a.seat - b.seat);
-  const size = room => Math.max(MIN, seated(room).length);
+  const size = room => Math.min(MAX, Math.max(MIN, seated(room).length + (room.members.some(m => !m.seat && m.id !== room.host) ? 1 : 0)));
   const close = room => seated(room).forEach((m, i) => { m.seat = i + 1; });
   const freeSeat = room => (seated(room).length < MAX ? seated(room).length + 1 : 0);
   function addMember(room, name, seat) {
