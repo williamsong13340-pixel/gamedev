@@ -1,0 +1,12 @@
+{
+  "name": "court-judge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "谁是奸相：手机当主持，五到十个人面对面玩的身份推理游戏",
+  "type": "module",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.js"
+  }
+}
