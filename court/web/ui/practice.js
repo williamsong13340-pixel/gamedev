@@ -47,7 +47,7 @@ export function coach(v) {
   const pal = me.mates.some(m => (ask.from || []).includes(m.s)); // 有没有同伴可以选：可能不知道是谁，可能是上一任，也可能被流放了
   switch (ask.k) {
     case 'name':
-      if (!evil) return danger ? '已经有三道奸计了：选到奸相，奸党马上就赢。选一个你信得过的人。' : `选一个你觉得可靠的人。${v.barred.length ? '写着“上一任”的人现在不能选。' : ''}`;
+      if (!evil) return danger ? '已经有三道奸计了：选到奸相，奸党马上就赢。选一个你信得过的人。' : `选一个你觉得可靠的人。${v.barred.length && !v.past.some(e => e.chair === me.s && e.r !== v.round) ? '写着“上一任”的人现在不能选。' : ''}`;
       return danger && boss_ && ask.from.includes(boss_.s) ? `已经有三道奸计了。让 ${no(boss_.s)}当上宰相，你们马上就赢。` : pal ? '你是奸党：可以提名同伴，也可以先装好人，提名别人。' : '你是奸党：先装好人，提名一个大家信得过的人。';
     case 'vote':
       if (evil && danger && boss_ && v.aide === boss_.s) return '投赞成：奸相当上宰相，你们马上就赢。';

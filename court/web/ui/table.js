@@ -245,8 +245,8 @@ function Result({ g }) {
 
 const VERB = { name: '提名', check: '查', pass: '交给', exile: '流放' };
 // 轮到自己时的问题和按钮：选人、同意不同意
-function Prompt({ ask, pick, send, busy }) {
-  return html`<div class="prompt" key=${`${ask.id}${ask.k}`}><h2 class="t">${ask.title}</h2>${ask.hint && html`<p class="hint t">${ask.hint}</p>`}
+function Prompt({ ask, pick, send, busy, talk }) {
+  return html`<div class="prompt" key=${`${ask.id}${ask.k}`}><h2 class="t">${ask.title}</h2>${ask.hint && !talk && html`<p class="hint t">${ask.hint}</p>`}
     <div class="acts">${ask.btns.map(b => html`<button key=${b.id} class=${cls('btn', b.tone === 'mute' ? 'bare' : 'wide')} disabled=${busy || (!!b.n && !pick)} onClick=${() => send(b.id, b.n ? [pick] : [])}>${b.n ? (pick ? `${VERB[ask.k]} ${no(pick)}` : '先点一个人的座位') : b.text}</button>`)}</div></div>`;
 }
 
@@ -282,12 +282,13 @@ export function Table({ g, now, act, solo, tap, marks, talk, tip, children }) {
   const seat = x => html`<${Seat} key=${x.s} g=${g} x=${x} ask=${tap ? { from: g.seats.filter(y => y.alive).map(y => y.s) } : ask} picked=${tap ? !!(marks && marks[x.s]) : pick === x.s} onPick=${onPick} open=${ghost && g.ghost} marks=${marks} />`;
   const voting = g.stage === 'vote' && !solo && !g.paused && (ask || g.mine !== undefined);
   const counted = g.stage === 'tally' && g.tally && !g.paused && !g.say.lines.includes('vetoyes'); // 都压下以后不再显示前面的票数
-  return html`<main class=${cls('table', solo && 'solo', g.n > 6 && 'many', g.n > 8 && 'crowd', g.tally && VOTED.includes(g.stage) && 'tally')}>
+  const chat = !!talk && talk.length > 0 && !voting;
+  return html`<main class=${cls('table', solo && 'solo', chat && 'chat', g.n > 6 && 'many', g.n > 8 && 'crowd', g.tally && VOTED.includes(g.stage) && 'tally')}>
     <${Say} g=${g} now=${now} solo=${solo} />
     <div class="ring"><div class="side left">${g.seats.slice(0, half).map(seat)}</div><${Tracks} g=${g} onOpen=${() => setSheet('tracks')} /><div class="side right">${g.seats.slice(half).reverse().map(seat)}</div></div>
     <div class="panel">
-      ${talk && talk.length > 0 && !voting && html`<ul class="talk t">${talk.map(c => html`<li><b class="kz">${c.s}</b><span>${c.text}</span></li>`)}</ul>`}
-      ${voting ? html`<${Vote} g=${g} ask=${ask} send=${send} busy=${busy} tip=${tip} />` : counted ? html`<${Result} g=${g} />` : ask ? html`<${Prompt} ask=${ask} pick=${pick} send=${send} busy=${busy} />` : solo && children ? null : idle(g, talk) ? html`<p class="idle t">${idle(g, talk)}</p>` : null}
+      ${chat && html`<ul class="talk t">${talk.map(c => html`<li><b class="kz">${c.s}</b><span>${c.text}</span></li>`)}</ul>`}
+      ${voting ? html`<${Vote} g=${g} ask=${ask} send=${send} busy=${busy} tip=${tip} />` : counted ? html`<${Result} g=${g} />` : ask ? html`<${Prompt} ask=${ask} pick=${pick} send=${send} busy=${busy} talk=${chat && ask.k === 'name'} />` : solo && children ? null : idle(g, talk) ? html`<p class="idle t">${idle(g, talk)}</p>` : null}
       ${tip && html`<p class="coach t"><b>提示</b>${tip}</p>`}
       ${children}
       <div class="foot">${g.me && !solo && html`<${Peek} g=${g} />`}${g.ghost && html`<button class="link peek t" ...${ghostHold}>按住看所有人</button>`}<button class="link t" onClick=${() => setSheet('record')}>前面几轮</button></div></div>

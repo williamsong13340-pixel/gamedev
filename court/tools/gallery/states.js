@@ -83,6 +83,11 @@ const homeProps = { onNew: none, onJoin: none, onSolo: none, onTry: none, onResu
 
 const danger = () => later(6, {}, 3);
 const veto = () => { const p = later(6, {}, 5); p.g.deck.splice(0, 3, 'bad', 'bad', 'good'); return p; };
+const asked = (fails = 0) => { const p = veto(); p.name(pick(p.g, 4, 6, 1)).vote().quiet(); p.put(p.g.chair, 'ok', 3).put(p.g.aide, 'veto'); p.g.fails = fails; return p; }; // 宰相请求都压下
+const coached = (p, s, more) => app(p, s, { tip: coach(p.see(s)), ...more }); // 练习：带提示
+const drawn = (cards, p = later()) => { p.name(pick(p.g, 4, 6, 1)).vote().quiet(); p.g.past.at(-1).secret.cards = cards; return p; };
+const laidBad = (n, bad) => { const p = later(n, {}, bad); p.g.deck.unshift('bad', 'good', 'bad'); return p.round(pick(p.g, 4, 6, 1), 2, 1).quiet(); }; // 刚颁布一道奸计，轮到用本事
+const rename = (p, list) => { for (const s in list) p.g.p[s].name = list[s]; return p; };
 
 // 名字: [场合, 画面, 打开以后]
 export const STATES = {
@@ -99,6 +104,7 @@ export const STATES = {
   'lobby-one': ['room', () => { net(NET); return lobby(room(1, true)); }],
   'lobby-ten': ['room', () => { net(NET); return lobby(room(10, true)); }],
   'lobby-friend': ['room', () => lobby(room(4, false))],
+  'lobby-watch': ['room', () => { const r = room(5, false, { n: 6, me: { id: 9, name: '来晚了', seat: 0 } }); r.room.members.push({ id: 9, name: '来晚了', seat: 0, host: false, on: true }); return lobby(r); }],
   'lobby-seat': ['room', () => { net(NET); return lobby(room(6, true)); }, tap('.side.left .seat:nth-child(2)')],
   'solo-setup': ['room', () => html`<${SoloSetup} onStart=${none} onBack=${none} />`],
 
@@ -109,6 +115,8 @@ export const STATES = {
   'deal-chen10': ['play', () => app(new Play(10), 9), hold('.hold')],
   'deal-xiang10': ['play', () => app(new Play(10), 5), hold('.hold')],
   'deal-wait': ['play', () => { const p = new Play(); p.put(1, 'ok').put(3, 'ok'); return app(p, 1, { host: true }); }],
+
+  'begin': ['play', () => { const p = new Play(); for (const s of waiting(p.g)) p.put(s, 'ok'); return app(p, 1, { host: true }); }],
 
   'name-first': ['play', () => app(new Play().deal(), 3)],
   'name-chair': ['play', () => { const p = later(); return app(p, p.g.chair, { host: true }); }],
@@ -123,19 +131,29 @@ export const STATES = {
   'tally': ['play', () => { const p = later(); return app(p.name(pick(p.g, 4, 6, 1)).vote([2, 4]), 1, { host: true }); }],
   'tally-no': ['play', () => { const p = later(); return app(p.name(pick(p.g, 4, 6, 1)).vote([1, 2, 4, 5]), 1); }],
   'tally-ten': ['play', () => { const p = later(10); return app(p.name(pick(p.g, 9, 4, 6)).vote([2, 4, 7, 10]), 1); }],
+  'tally-checked8': ['play', () => { const p = later(8, {}, 3); for (const s of [1, 2, 6]) p.g.p[s].checked = true; p.g.p[4].cleared = true; return app(p.name(pick(p.g, 4, 6, 1)).vote([2, 4, 7]), 1); }],
+  'tally-checked10': ['play', () => { const p = later(10, {}, 3); for (const s of [1, 2, 6, 9]) p.g.p[s].checked = true; p.g.p[4].cleared = true; return app(p.name(pick(p.g, 9, 4, 6)).vote([2, 4, 7, 10]), 1); }],
   'tally-clear': ['play', () => { const p = danger(); return app(p.name(pick(p.g, 4, 6, 1)).vote([2]), 1); }],
   'tally-chaos': ['play', () => { const p = later(); for (let i = 0; i < 3; i++) { p.name(pick(p.g, 4, 6, 1, 2, 3)).vote([1, 2, 4, 5]); if (i < 2) p.quiet(); } return app(p, 1); }],
   'draw': ['play', () => { const p = later(); p.name(pick(p.g, 4, 6, 1)).vote().quiet(); return app(p, p.g.chair); }],
   'draw-open': ['play', () => { const p = later(); p.name(pick(p.g, 4, 6, 1)).vote().quiet(); p.g.past.at(-1).secret.cards = ['good', 'bad', 'bad']; return app(p, p.g.chair); }, tap('.private .btn')],
+  'draw-time': ['play', () => { const p = later(6, { pickSec: 30 }); p.name(pick(p.g, 4, 6, 1)).vote().quiet(); p.g.past.at(-1).secret.cards = ['good', 'bad', 'bad']; p.g.step.until = T + 9000; return app(p, p.g.chair); }, tap('.private .btn')],
   'draw-sel': ['play', () => { const p = later(); p.name(pick(p.g, 4, 6, 1)).vote().quiet(); p.g.past.at(-1).secret.cards = ['good', 'bad', 'bad']; return app(p, p.g.chair); }, tap('.private .btn', '.paper:nth-child(2)')],
   'draw-other': ['play', () => { const p = later(); p.name(pick(p.g, 4, 6, 1)).vote([4]).quiet(); return app(p, p.g.chair === 1 ? 2 : 1, { host: true }); }],
   'issue': ['play', () => { const p = later(); p.name(pick(p.g, 4, 6, 1)).vote().quiet(); p.g.past.at(-1).secret.cards = ['bad', 'good', 'bad']; p.put(p.g.chair, 'ok', 1); return app(p, p.g.aide); }, tap('.private .btn')],
   'issue-sel': ['play', () => { const p = later(); p.name(pick(p.g, 4, 6, 1)).vote().quiet(); p.g.past.at(-1).secret.cards = ['bad', 'good', 'bad']; p.put(p.g.chair, 'ok', 1); return app(p, p.g.aide); }, tap('.private .btn', '.paper:nth-child(1)')],
   'issue-veto': ['play', () => { const p = veto(); p.name(pick(p.g, 4, 6, 1)).vote().quiet(); p.put(p.g.chair, 'ok', 3); return app(p, p.g.aide); }, tap('.private .btn')],
   'veto': ['play', () => { const p = veto(); p.name(pick(p.g, 4, 6, 1)).vote().quiet(); p.put(p.g.chair, 'ok', 3).put(p.g.aide, 'veto'); return app(p, p.g.chair); }],
+  'veto-third': ['play', () => { const p = asked(2); return app(p, p.g.chair); }],
+  'veto-yes': ['play', () => { const p = asked(); p.put(p.g.chair, 'yes'); return app(p, 1, { host: true }); }],
+  'veto-chaos': ['play', () => { const p = asked(2); p.put(p.g.chair, 'yes'); return app(p, 1, { host: true }); }],
   'laid-good': ['play', () => { const p = later(); p.g.deck.unshift('good', 'bad', 'bad'); return app(p.round(pick(p.g, 4, 6, 1), 2, 1), 1, { host: true }); }],
   'laid-bad': ['play', () => { const p = later(); p.g.deck.unshift('bad', 'good', 'bad'); return app(p.round(pick(p.g, 4, 6, 1), 2, 1), 1, { host: true }); }],
   'laid-chaos': ['play', () => { const p = later(); p.g.deck[0] = 'bad'; for (let i = 0; i < 3; i++) { p.name(pick(p.g, 4, 6, 1, 2, 3)).vote([1, 2, 4, 5]); if (i < 2) p.quiet(); } skip(p.g, T); return app(p, 1); }],
+  'laid-mixed': ['play', () => { const p = later(); p.g.deck = ['good', 'bad', 'bad', 'bad']; return app(p.round(pick(p.g, 4, 6, 1), 2, 1), 1, { host: true }); }],
+  'laid-chaos-mixed': ['play', () => { const p = later(); p.g.deck = ['bad', 'bad', 'bad']; for (let i = 0; i < 3; i++) { p.name(pick(p.g, 4, 6, 1, 2, 3)).vote([1, 2, 4, 5]); if (i < 2) p.quiet(); } skip(p.g, T); return app(p, 1); }],
+  'laid-paused': ['play', () => { const p = later(); p.g.deck.unshift('bad', 'good', 'bad'); p.round(pick(p.g, 4, 6, 1), 2, 1); pause(p.g, T); return app(p, 1, { host: true, kids: html`<button class="btn wide">继续</button>` }); }],
+  'laid-lost': ['play', () => { const p = later(); p.g.deck.unshift('bad', 'good', 'bad'); return app(p.round(pick(p.g, 4, 6, 1), 2, 1), 2, { alert: html`<p class="alert lost">连接断了，正在重新连。</p>` }); }],
   'peek': ['play', () => { const p = later(); p.g.deck.unshift('bad', 'good', 'bad', 'bad', 'good', 'bad'); p.round(pick(p.g, 4, 6, 1), 2, 1).quiet(); return app(p, p.g.chair); }, tap('.private .btn')],
   'check': ['play', () => { const p = later(8, {}, 1); p.g.deck.unshift('bad', 'good', 'bad'); p.round(pick(p.g, 4, 6, 1), 2, 1).quiet(); return app(p, p.g.chair); }],
   'told-closed': ['play', () => { const p = later(8, {}, 1); p.g.deck.unshift('bad', 'good', 'bad'); p.round(pick(p.g, 4, 6, 1), 2, 1).quiet(); p.put(p.g.chair, 'ok', p.g.chair === 5 ? 2 : 5); return app(p, p.g.chair); }],
@@ -150,6 +168,7 @@ export const STATES = {
   'watch': ['play', () => app(later(), 0, { kids: html`<button class="btn text">我有座位，要接着玩</button>` })],
   'peek-me': ['play', () => { const p = later(); return app(p, 5); }, hold('.foot .peek')],
   'peek-chen10': ['play', () => { const p = later(10); return app(p, 2); }, hold('.foot .peek')],
+  'peek-long': ['play', () => { const p = later(6, {}, 5); const { g } = p; g.past.forEach((e, i) => { if (e.secret && i % 2) { e.chair = 5; if (e.secret.camp === undefined && i === 3) e.secret.peek = ['bad', 'good', 'bad']; } else if (e.secret) e.aide = 5; }); return app(p, 5); }, hold('.foot .peek')],
   'paused': ['play', () => { const p = later(); pause(p.g, T); return app(p, 1, { host: true, kids: html`<button class="btn wide">继续</button>` }); }],
   'alert': ['play', () => app(later(), 1, { host: true, alert: html`<p class="alert">阿强掉线了，请他重新扫码。<button>二维码</button></p><p class="alert">小红想接回 2 号的座位。<i> </i><span><button>同意</button><button>不同意</button></span></p>` })],
 
@@ -162,18 +181,39 @@ export const STATES = {
 
   'solo-gate': ['play', () => solo(new Play(6, { solo: true }))],
   'solo-deal': ['play', () => solo(new Play(6, { solo: true })), async r => { await tap('.gate .btn')(r); await new Promise(f => setTimeout(f, 200)); hold('.hold')(r); }],
+  'solo-begin': ['play', () => { const p = new Play(6, { solo: true }); for (const s of waiting(p.g)) p.put(s, 'ok'); return solo(p); }],
   'solo-name': ['play', () => solo(later(6, { solo: true }))],
   'solo-vote': ['play', () => { const p = later(6, { solo: true }); return solo(p.name(pick(p.g, 4, 6, 1))); }, tap('.seat.can', '.side.right .seat.can')],
   'solo-draw': ['play', () => { const p = later(6, { solo: true }); return solo(p.name(pick(p.g, 4, 6, 1)).vote().quiet()); }],
   'solo-ready': ['play', () => { const p = later(6, { solo: true }); p.name(pick(p.g, 4, 6, 1)).vote().quiet(); p.put(p.g.chair, 'ok', 1).put(p.g.aide, 'ok', 1); return solo(p); }],
+  'solo-veto-yes': ['play', () => { const p = later(6, { solo: true }, 5); p.g.deck.splice(0, 3, 'bad', 'bad', 'good'); p.name(pick(p.g, 4, 6, 1)).vote().quiet(); p.put(p.g.chair, 'ok', 3).put(p.g.aide, 'veto').put(p.g.chair, 'yes'); return solo(p); }],
+  'solo-forgot-card': ['play', () => { const p = later(6, { solo: true }); return html`${solo(p)}<${Forgot} g=${p.g} onClose=${none} />`; }, async r => { await tap('.sheet .btn:nth-child(2)')(r); await new Promise(f => setTimeout(f, 300)); }],
+  'solo-forgot-open': ['play', () => { const p = later(6, { solo: true }); return html`${solo(p)}<${Forgot} g=${p.g} onClose=${none} />`; }, async r => { await tap('.sheet .btn:nth-child(2)')(r); await new Promise(f => setTimeout(f, 300)); hold('.hold')(r); }],
   'solo-forgot': ['play', () => { const p = later(6, { solo: true }); return html`${solo(p)}<${Forgot} g=${p.g} onClose=${none} />`; }],
 
   'try-name': ['play', () => { const p = later(); const g = p.see(p.g.chair); return app(p, p.g.chair, { tip: coach(g) }); }],
   'try-vote': ['play', () => { const p = danger(); p.name(pick(p.g, 4, 6, 1)); return app(p, 1, { tip: coach(p.see(1)) }); }],
   'try-talk': ['play', () => { const p = later(); const e = [...p.g.past].reverse().find(x => x.kind === 'bad'); return app(p, p.g.chair === 1 ? 2 : 1, { talk: claims({ ...e, power: null }, s => p.g.p[s].role !== 'zhong', 0, () => 0.3), tip: coach(p.see(p.g.chair === 1 ? 2 : 1)) }); }],
 
+  'try-draw': ['play', () => { const p = drawn(['good', 'bad', 'bad']); return coached(p, p.g.chair); }, tap('.private .btn', '.paper:nth-child(2)')],
+  'try-draw-evil': ['play', () => { const p = drawn(['good', 'bad', 'bad']); p.g.p[p.g.chair].role = 'chen'; return coached(p, p.g.chair); }, tap('.private .btn')],
+  'try-issue': ['play', () => { const p = drawn(['bad', 'bad', 'bad']); p.put(p.g.chair, 'ok', 1); return coached(p, p.g.aide); }, tap('.private .btn')],
+  'try-issue-veto': ['play', () => { const p = veto(); p.name(pick(p.g, 4, 6, 1)).vote().quiet(); p.put(p.g.chair, 'ok', 3); return coached(p, p.g.aide); }, tap('.private .btn', '.paper:nth-child(1)')],
+  'try-veto': ['play', () => { const p = asked(); return coached(p, p.g.chair); }],
+  'try-veto-third': ['play', () => { const p = asked(2); return coached(p, p.g.chair); }],
+  'try-peek': ['play', () => { const p = later(); p.g.deck.unshift('bad', 'good', 'bad', 'bad', 'good', 'bad'); p.round(pick(p.g, 4, 6, 1), 2, 1).quiet(); return coached(p, p.g.chair); }, tap('.private .btn')],
+  'try-told': ['play', () => { const p = laidBad(8, 1); p.put(p.g.chair, 'ok', p.g.chair === 5 ? 2 : 5); return coached(p, p.g.chair); }, tap('.private .btn')],
+  'try-check': ['play', () => { const p = laidBad(8, 1); return coached(p, p.g.chair); }],
+  'try-pass': ['play', () => { const p = laidBad(8, 2); return coached(p, p.g.chair); }],
+  'try-exile': ['play', () => { const p = laidBad(6, 3); return coached(p, p.g.chair, { talk: [{ s: p.g.chair === 1 ? 2 : 1, text: '我抽到一道良策和两道奸计，给了他良策！' }] }); }],
+  'try-out': ['play', () => { const p = later(6, {}, 4); return coached(p, p.g.order.find(x => !p.g.p[x].alive)); }],
+  'try-vote-third': ['play', () => { const p = danger(); p.g.fails = 2; p.name(pick(p.g, 4, 6, 1)); return coached(p, p.g.chair === 1 ? 2 : 1); }],
+  'try-name-talk': ['play', () => { const p = later(); return coached(p, p.g.chair, { talk: [{ s: 1, text: '我抽到一道良策和两道奸计，给了他良策！' }, { s: 2, text: '给我的两道都是奸计。' }] }); }],
+
   'over-good': ['good', () => { const p = danger(); if (p.g.chair === 5) { p.name(pick(p.g, 4, 6, 1)).vote([1, 2, 3, 4]).quiet(); } p.g.deck.unshift('bad', 'good', 'bad'); p.round(pick(p.g, 4, 6, 1), 2, 1).quiet(); p.put(p.g.chair, 'ok', 5).quiet(); return app(p, 1, { host: true, over: two(['再来一局', '回等候室']) }); }],
   'over-bad': ['bad', () => { const p = danger(); if (p.g.chair === 5) p.name(pick(p.g, 4, 6, 1)).vote([1, 2, 3, 4]).quiet(); p.g.last = { chair: 0, aide: 0 }; p.name(5).vote([4]).quiet(); return app(p, 1, { host: true, over: two(['再来一局', '回等候室']) }); }],
+  'over-eight': ['bad', () => { const p = rename(later(8, {}, 3), { 2: '诸葛孔明', 7: '欧阳小美' }); if (p.g.chair === 5) p.name(pick(p.g, 4, 6, 1)).vote([1, 2, 3, 4, 7, 8]).quiet(); p.g.last = { chair: 0, aide: 0 }; p.name(5).vote([4]).quiet(); return app(p, 2, { over: two(['再来一局', '回等候室']) }); }],
+  'over-watch': ['bad', () => { const p = danger(); if (p.g.chair === 5) p.name(pick(p.g, 4, 6, 1)).vote([1, 2, 3, 4]).quiet(); p.g.last = { chair: 0, aide: 0 }; p.name(5).vote([4]).quiet(); return app(p, 0, { over: html`<p class="hint">等 阿明开下一局。</p><button class="btn">下一局我也玩</button>` }); }],
   'over-ten': ['bad', () => { const p = later(10, {}, 3); if (p.g.chair === 5) p.name(pick(p.g, 4, 6, 1)).vote([1, 2, 3, 4, 7, 8]).quiet(); p.g.last = { chair: 0, aide: 0 }; p.name(5).vote([4]).quiet(); return app(p, 2, { over: html`<p class="hint">等 阿明开下一局。</p>` }); }],
 };
 

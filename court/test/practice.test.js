@@ -30,7 +30,7 @@ test('练习：每一步都有提示，说的都是眼前真有的事', () => {
     assert(t, `没有提示 ${at}`);
     const good = (ask.cards || []).filter(c => c === 'good').length; const bad = (ask.cards || []).length - good; const evil = me.camp === 'bad';
     if (/同伴/.test(t)) assert(me.mates.some(m => ask.from.includes(m.s)), `没有同伴可以选 ${at}`);
-    if (/上一任/.test(t)) assert(v.barred.length, `没有上一任 ${at}`);
+    if (/上一任/.test(t)) { assert(v.barred.length, `没有上一任 ${at}`); assert(!v.past.some(e => e.chair === 1 && e.r !== v.round), `只在第一次掌印的时候说 ${at}`); count.last = (count.last || 0) + 1; }
     if (/请求都压下/.test(t)) assert(ask.btns.some(b => b.id === 'veto'), `没有这个按钮 ${at}`);
     if (ask.k === 'draw' || ask.k === 'issue') {
       if (/都是良策/.test(t)) assert.equal(bad, 0, at); else if (/都是奸计/.test(t) && !/再说/.test(t)) assert.equal(good, 0, at); else assert(good && bad || /赢/.test(t), at);
@@ -43,7 +43,7 @@ test('练习：每一步都有提示，说的都是眼前真有的事', () => {
     if (/你们两个/.test(t)) assert([v.chair, v.aide].includes(1), at);
     if (ask.k === 'veto') { const f = me.facts[me.facts.length - 1]; const hand = f.cards.filter((_, i) => i !== f.held); assert.equal(/一道良策/.test(t), !evil && hand.includes('good'), at); if (/都是奸计/.test(t)) assert(!hand.includes('good'), at); if (/都是良策/.test(t)) assert(!hand.includes('bad'), at); }
   }, i % 2 === 1);
-  for (const k of ['name', 'vote', 'draw', 'issue', 'peek', 'check', 'told', 'pass', 'exile', 'veto']) assert(count[k] > 0, `没走到 ${k}`);
+  for (const k of ['name', 'vote', 'draw', 'issue', 'peek', 'check', 'told', 'pass', 'exile', 'veto', 'last']) assert(count[k] > 0, `没走到 ${k}`);
 });
 
 test('练习：电脑大臣查完底细会说出来；奸党不出卖自己认识的同伴', () => {
@@ -56,7 +56,7 @@ test('练习：电脑大臣查完底细会说出来；奸党不出卖自己认�
       if (e.secret && e.secret.camp && e.chair !== 1 && g.chat.some(c => c.s === e.chair && c.text.includes('我查了'))) { if (!g.seen_ || g.seen_ !== e.r) { g.seen_ = e.r; told++; } }
       for (const c of g.chat) {
         assert(c.s !== 1, '不替真人说话');
-        if (/给了他一道良策/.test(c.text) && evil(c.s)) { const x = g.past.filter(y => y.secret && y.kind && y.chair === c.s).pop(); assert(!evil(x.aide), `出卖了同伴 ${n} 人 ${i}`); }
+        if (/给了他良策/.test(c.text) && evil(c.s)) { const x = g.past.filter(y => y.secret && y.kind && y.chair === c.s).pop(); assert(!evil(x.aide), `出卖了同伴 ${n} 人 ${i}`); }
       }
     });
   }

@@ -107,7 +107,7 @@ export function claims(e, evil, me, r) {
   if (e.kind !== 'bad') return out;
   const hid = x.cards[x.held] === 'good'; // 掌印的人压下了良策
   const chose = x.hand.includes('good'); // 宰相手里有良策，却颁布了奸计
-  if (e.chair !== me) out.push({ s: e.chair, text: evil(e.chair) && (hid || (chose && evil(e.aide))) ? `我抽到${pile(['bad', 'bad', 'bad'])}。` : chose ? `我抽到${pile(x.cards)}，给了他一道良策！` : `我抽到${pile(x.cards)}。` });
+  if (e.chair !== me) out.push({ s: e.chair, text: evil(e.chair) && (hid || (chose && evil(e.aide))) ? `我抽到${pile(['bad', 'bad', 'bad'])}。` : chose ? `我抽到${pile(x.cards)}，给了他良策！` : `我抽到${pile(x.cards)}。` });
   if (e.aide !== me) out.push({ s: e.aide, text: chose ? (evil(e.aide) ? '给我的两道都是奸计。' : '我选错了。') : '给我的两道都是奸计。' });
   return out;
 }
