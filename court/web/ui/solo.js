@@ -1,7 +1,7 @@
 // 不联网的两种玩法：一部手机放在桌子中间轮流用；自己先试一局，和电脑大臣玩。整局都在这部手机里算
 import { html, useState, useEffect, useRef, useFresh, store, Sheet, Choice } from './lib.js';
 import * as art from './art.js';
-import { Art, Table, useGreen } from './table.js';
+import { Art, Table, usePaper } from './table.js';
 import { Over } from './over.js';
 import { Cast, Rules } from './setup.js';
 import { no, who } from './words.js';
@@ -58,11 +58,11 @@ export function SoloSetup({ onStart, onBack }) {
   </main>`;
 }
 
-const Green = () => { useGreen(true); return null; };
+const Green = () => { usePaper('g'); return null; };
 // 传手机：先确认是谁拿着，再给他看
-const Gate = ({ seat, name, why, onOpen }) => { const ready = useFresh(seat); useGreen(true); return html`<main class="gate">
+const Gate = ({ seat, name, why, onOpen }) => { const ready = useFresh(seat); usePaper('g'); return html`<main class="gate">
   <h1 class="kz">把手机交给</h1>
-  <div class="door"><div class="inside"><${Art} svg=${art.person(seat, { sky: 'y' })} kind="fig" /><div class="name"><b class="kz">${no(seat)}</b>${name && html`<p class="t">${name}</p>`}</div></div></div>
+  <div class="door"><div class="inside"><${Art} svg=${art.person(seat, 'held')} kind="fig" /><div class="name"><b class="kz">${no(seat)}</b>${name && html`<p class="t">${name}</p>`}</div></div></div>
   <p class="t">${why}</p>
   <div class="acts"><button class="btn wide" onClick=${() => ready() && onOpen()}>我是 ${no(seat)}</button></div>
 </main>`; };

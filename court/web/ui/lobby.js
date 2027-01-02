@@ -121,7 +121,7 @@ export function Lobby({ s, run, start }) {
     const m = at(seat);
     const tag = m && (!m.on ? '掉线了' : m.host ? '房主' : '');
     return html`<button key=${seat} class=${cls('seat', !m && 'empty', m && m.id === me.id && 'me', m && !m.on && 'past', (m || !me.seat) && 'can')} disabled=${!m && !!me.seat} onClick=${() => tap(m)} aria-label=${m ? `${seat} 号 ${m.name}${tag ? `，${tag}` : ''}` : `${seat} 号空位`}>
-      ${m ? html`<${Face} s=${seat} look=${m.on ? '' : 'past'} />` : html`<span class="pic"><${Art} svg=${art.empty(seat)} kind="person" /></span>`}
+      ${m ? html`<${Face} s=${seat} look=${m.on ? '' : 'past'} small=${room.n > 8} />` : html`<span class="pic"><${Art} svg=${art.empty()} kind="person" /></span>`}
       ${tag && html`<em class="tag t">${tag}</em>`}<span class="who"><b class="kz">${seat}</b><${Name} text=${m ? m.name : me.seat ? '空位' : '坐这里'} /></span></button>`;
   };
   const seats = Array.from({ length: room.n }, (_, i) => i + 1);

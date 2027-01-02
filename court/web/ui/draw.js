@@ -1,5 +1,15 @@
 // 谁是奸相 · 木版年画
-// Every function returns an SVG markup string. No dependencies, no ids, no filters.
+// Every function returns an SVG markup string. No dependencies, no ids, no filters. Results are cached by argument.
+//
+// people    person(n, {sky, plain, out, face})   n 1..10. sky: ground colour behind (y r g p w), so the robe differs from it.
+//                                                plain: key lines only, cannot be chosen now. out: sent into exile. face: crop for small seats
+//           emptySeat()  unknown()               a free chair; a face nobody knows yet
+//           figure(role)  bust(role)  ground(role)   zhong | chen | xiang: whole figure, head only, pattern behind the figure
+//           side(camp, n)                        good | bad: person n opens the robe and shows the heart
+// things    cardBack()  memorial(kind)  emblem(good)  seal()  hat()  voteSeal(yes, text)  stamp(yes)  weight(text)  hands(ink)
+//           power(k)  cracker(lit)  gong()  sign(k)  pointing()  beast(mood)
+// pictures  hero()  scene(kind)                  good bad exile chaos: any box from 372 x 300 to 372 x 560. goodwin badwin: 360 x 200
+// for CSS   plate(ink)  frame(ink)  COLOR        blocks for border-image
 //
 // How a picture is made, as in the workshop:
 //   cut()   one knife line: a centre line with a width at every point, chopped into short straight facets
@@ -17,6 +27,18 @@ const INK = {
 const OFF = { y: [-2.2, 1.6], r: [2.4, 1.5], g: [1.6, -2], p: [-1.6, -1.4], k: [0, 0], w: [0, 0] };
 
 const n1 = v => Math.round(v * 10) / 10;
+const num = v => String(v).replace(/^(-?)0\./, '$1.');
+// a closed shape as SVG path data, in relative steps: half the size of absolute points
+const loop = q => {
+  let x = n1(q[0][0]), y = n1(q[0][1]), d = `M${num(x)} ${num(y)}l`;
+  for (let i = 1; i < q.length; i++) {
+    const u = n1(q[i][0]), v = n1(q[i][1]), a = num(n1(u - x)), b = num(n1(v - y)); x = u; y = v;
+    if (a !== '0' || b !== '0') d += (a[0] === '-' ? '' : ' ') + a + (b[0] === '-' ? '' : ' ') + b;
+  }
+  return d + 'z';
+};
+// the same picture is asked for again and again: draw it once
+const memo = f => { const seen = new Map(); return (...a) => { const k = JSON.stringify(a); if (!seen.has(k)) seen.set(k, f(...a)); return seen.get(k); }; };
 const parse = s => typeof s !== 'string' ? s : s.trim().split(/\s+/).map(t => {
   const c = t.endsWith('!'); const [x, y, w] = (c ? t.slice(0, -1) : t).split(',').map(Number);
   return { x, y, w, c };
@@ -41,7 +63,7 @@ function spline(pts, closed, step) {
 const path = q => {
   let a = 0; for (let i = 0; i < q.length; i++) { const [x, y] = q[i], [u, v] = q[(i + 1) % q.length]; a += x * v - u * y; }
   if (a < 0) q = q.slice().reverse();               // one winding for everything, so shapes can share a path
-  return 'M' + q.map(([x, y]) => n1(x) + ' ' + n1(y)).join('L') + 'Z';
+  return loop(q);
 };
 const widths = pts => {                             // fill in the widths that were left out
   const known = pts.map((p, i) => p.w === undefined ? -1 : i).filter(i => i >= 0);
@@ -75,7 +97,7 @@ const area2 = (s, st) => area(s, st) + area(flip(s), st);
 const sym = (s, st) => { const r = parse(s), l = r.slice(1, -1).reverse().map(p => ({ ...p, x: -p.x })); return area(r.concat(l), st); };
 const symcut = (s, o) => { const r = parse(s); return cut(r.slice(1).reverse().map(p => ({ ...p, x: -p.x })).concat(r), o); };
 const disc = (x, y, r, k = 11, a0 = .2) => path(Array.from({ length: k }, (_, i) => { const a = a0 + i / k * Math.PI * 2; return [x + Math.cos(a) * r, y + Math.sin(a) * r]; }));
-const ring = (x, y, r, w, k = 14) => { const a = disc(x, y, r + w / 2, k), b = Array.from({ length: k }, (_, i) => { const t = .2 - i / k * Math.PI * 2; return n1(x + Math.cos(t) * (r - w / 2)) + ' ' + n1(y + Math.sin(t) * (r - w / 2)); }); return a + 'M' + b.join('L') + 'Z'; };
+const ring = (x, y, r, w, k = 14) => disc(x, y, r + w / 2, k) + loop(Array.from({ length: k }, (_, i) => { const t = .2 - i / k * Math.PI * 2; return [x + Math.cos(t) * (r - w / 2), y + Math.sin(t) * (r - w / 2)]; }));
 
 const put = (s, x = 0, y = 0, k = 1, m = 1, rot = 0) => { const c = Math.cos(rot) * k, t = Math.sin(rot) * k; return parse(s).map(p => ({ ...p, x: x + (p.x * c - p.y * t) * m, y: y + p.x * t + p.y * c, w: p.w === undefined ? undefined : p.w * Math.min(1.4, .45 + .55 * k) })); };
 
@@ -170,6 +192,7 @@ const MOUTH = {
   lips: () => ({ r: area('-15,92! -7,86 0,89! 7,86 15,92! 8,100 0,102 -8,100'), k: cut('-18,92,1 -8,94,4 0,92,3 8,94,4 18,92,1') }),
   smile: () => ({ r: area('-20,88! 0,94 20,88! 12,101 0,104 -12,101'), k: cut('-30,82,2 -18,89,6 0,94,6 18,89,6 30,82,2') + cut('-12,101,1.5 0,105,4 12,101,1.5') }),
   oh: () => ({ k: disc(0, 95, 11, 9), over: [['r', area('-6,99 0,96 6,99 0,104')]] }),
+  wail: () => ({ k: area('-21,92! -13,81 0,78 13,81 21,92! 23,108 11,121 0,123 -11,121 -23,108'), over: [['w', area('-12,86! 12,86! 9,94! -9,94!')], ['r', area('-13,113 0,104 13,113 6,119 -6,119')]] }),
   flat: () => ({ k: cut('-20,94,2 -6,92,6 8,93,6 22,90,1.5') + cut('-7,102,1 2,104,3.5 10,101,1') }),
   sulk: () => ({ k: cut('-22,100,2 -12,92,5 0,90,7 12,92,5 22,100,2') + cut('-7,102,1 0,104,3.5 7,102,1') }),
   teeth: () => ({ w: area('-9,100! 9,100! 9,113! 1,114! 0,101 -1,114! -9,113!'), k: cut('-30,98,1.5 -14,101,5 2,100,6 22,97,5 40,86,1.5') + cut('0,100,3 0,115,3') + cut('-9.5,101,3 -9,113,3 0,115,4 9,113,3 9.5,101,3') }),
@@ -225,12 +248,12 @@ Object.assign(HAT, {
   },
   // the tall square cap of a scholar
   cap: {
-    back: sym('0,-122! 58,-130! 68,-122! 66,-50! 0,-56!') + area2('58,-44! 84,-28 98,12 96,70! 80,74! 80,22 64,-4!'), front: sym('0,-112! 50,-116! 74,-22! 0,-36!'),
-    over: [['y', cut2('63,-118,3 69,-66,4 72,-34,2') + cut2('88,2,1 91,34,4 88,66,2')], ['w', cut('0,-108,3 0,-60,4') + cut2('14,-106,1 22,-76,4 24,-42,1') + cut2('32,-108,1 44,-76,4 50,-36,1') + area('-11,-58! 11,-58! 11,-34! -11,-34!')], ['g', area('-7,-54! 7,-54! 7,-38! -7,-38!')]],
+    back: sym('0,-112! 58,-121! 68,-113! 66,-50! 0,-56!') + area2('58,-44! 84,-28 98,12 96,70! 80,74! 80,22 64,-4!'), front: sym('0,-102! 50,-107! 74,-22! 0,-36!'),
+    over: [['y', cut2('63,-109,3 69,-66,4 72,-34,2') + cut2('88,2,1 91,34,4 88,66,2')], ['w', cut('0,-98,3 0,-60,4') + cut2('14,-97,1 22,-74,4 24,-42,1') + cut2('32,-99,1 44,-74,4 50,-36,1') + area('-11,-58! 11,-58! 11,-34! -11,-34!')], ['g', area('-7,-54! 7,-54! 7,-38! -7,-38!')]],
   },
   // a helmet: spike, flaps with scales
   helm: {
-    back: sym('0,-130! 6,-116 9,-96! 0,-90!') + sym('0,-98! 30,-92 58,-66 70,-30! 0,-40!'), front: sym('0,-88! 32,-82 60,-58 78,-20! 0,-34!') + area2('66,-26! 90,-10 106,26 108,82! 92,92! 78,84! 78,40 70,10!'),
+    back: sym('0,-112! 6,-104 9,-94! 0,-90!') + sym('0,-98! 30,-92 58,-66 70,-30! 0,-40!'), front: sym('0,-88! 32,-82 60,-58 78,-20! 0,-34!') + area2('66,-26! 90,-10 106,26 108,82! 92,92! 78,84! 78,40 70,10!'),
     over: [['y', cut('0,-86,4 0,-40,5') + cut2('18,-80,2 30,-58,5 34,-36,3') + cut2('84,4,1 94,12,4 102,10,1') + cut2('84,26,1 94,34,4 104,31,1') + cut2('84,48,1 94,56,4 105,53,1') + cut2('84,70,1 94,78,4 105,75,1') + area2('46,-64! 54,-57! 50,-47! 41,-54!')]],
   },
   // white hair and a bun: drawn, not filled
@@ -306,7 +329,7 @@ export function head(o = {}) {
   const F = FACE[face], H = HAT[hat], ears = area2('70,18! 84,9 96,16 98,34 90,52 78,62 70,54!');
   const earl = cut2('73,20,3 85,10,6 97,18,7 98,36,7 90,53,6 77,64,3') + cut2('82,26,2 89,30,4 86,42,3 79,46,1.5');
   return WING[wing](k) + (H.draw ? H.draw[0]() : print({ base: H.back, k: H.back }))
-    + print({ [skin]: sym(F[0]) + ears, k: earl + cut2(F[1]) })
+    + print({ [skin]: sym(F[0]) + sym('0,-34! 48,-28! 74,2! 0,2!') + ears, k: earl + cut2(F[1]) })
     + (H.draw ? H.draw[1]() : print({ base: H.front, k: H.front, over: H.over })) + (strap ? band() : '')
     + (cheek ? CHEEK(face === 'long' ? 42 : 51) : '') + print(MARK[mark](), .6) + print(NOSE[nose](), .6) + print(EYE[eye[0]](eye[1]), .5) + print(MOUTH[mouth](), .6) + print(BROW[brow](), .6)
     + BEARD[beard]() + STACHE[stache](skin) + extra;
@@ -329,7 +352,7 @@ const HAND = {
   palm: { s: '-15,22! -18,4 -15,-12 -12,-26 -6,-32 2,-34 9,-31 14,-22 17,-6 15,10 12,22!', k: cut('-15,23,4 -18,4,6 -15,-12,5 -12,-26,5 -6,-32,5 2,-34,5 9,-31,5 14,-22,6 17,-6,6 15,10,6 12,23,4') + cut('-7,-27,3 -8,-8,1.5') + cut('0,-30,3.5 0,-9,1.5') + cut('8,-26,3 7,-8,1.5') + cut('-16,4,2 -6,0,3.5 -2,10,1.5') },
 };
 const hand = (kind, x = 0, y = 0, rot = 0, sx = 1, sc = 1) => g(`translate(${x} ${y}) rotate(${rot}) scale(${sx * sc} ${sc})`, print({ w: area(HAND[kind].s), k: HAND[kind].k }));
-export const pointing = () => svg('-30 -22 76 46', hand('point'), 'pointing');
+export const pointing = memo(() => svg('-30 -22 76 46', hand('point'), 'pointing'));
 const coin = (x, y, r) => ring(x, y, r, r * .28, 14) + area(`${x - r * .3},${y - r * .3}! ${x + r * .32},${y - r * .28}! ${x + r * .28},${y + r * .32}! ${x - r * .3},${y + r * .28}!`);
 
 // a curl of cloud, the pattern every robe is made of
@@ -364,7 +387,8 @@ const FIG = {
     const paper = print({ p: area('-112,192! -60,178! -50,254! -102,270!'), k: cut('-114,192,7 -60,177,7') + cut('-60,175,7 -49,256,8') + cut('-49,255,7 -103,271,7') + cut('-113,190,8 -102,272,8'), over: [['y', cut('-97,193,2 -87,262,3') + cut('-79,189,2 -69,257,3')]] });
     const left = `<path fill="${INK.g}" d="${area('-150,188! -128,202 -98,210 -80,212! -74,244 -84,274! -156,274!')}"/>` + print({ k: cut('-148,180,1 -126,201,7 -98,211,6 -80,211,6') + cut('-81,209,7 -73,244,8 -84,276,7') + cut('-132,222,1 -116,246,6 -120,270,1') }) + hand('hold', -70, 228, -12, 1, 1.05);
     const right = print({ g: area('84,112! 130,136 160,182 172,272! 112,272! 74,240 60,206! 102,188 108,150!'), p: area('60,150! 108,146! 113,176 96,202 58,210! 52,178'), k: cut('104,112,2 134,136,9 161,180,9 173,274,8') + cut('59,148,6 50,178,7 57,212,7') + cut('56,211,7 92,204,8 114,178,8 109,143,6') + cut('57,209,6 74,240,8 110,276,8') + cut('124,160,1 140,198,8 138,242,1') + cut('84,222,1 104,244,6 130,256,1'), over: [['y', cut('70,160,1 66,180,4 70,198,1') + cut('84,158,1 82,178,4 86,194,1') + cut('98,156,1 98,172,4 100,184,1')]] });
-    return body + g('rotate(-7)', head(ROLE_HEAD.chen)) + paper + left + right + hand('palm', 84, 127, 10, 1, 1.08);
+    const halo = print({ r: disc(0, 8, 132, 30), k: ring(0, 8, 130, 9, 30) + ring(0, 8, 114, 3.5, 28) });
+    return halo + body + g('rotate(-7)', head(ROLE_HEAD.chen)) + paper + left + right + hand('palm', 84, 127, 10, 1, 1.08);
   },
   xiang() {
     const c1 = cloud(108, 146, .84, 1, .5), c2 = cloud(-44, 150, .6, -1, .1), c3 = cloud(128, 240, .9, 1, .1);
@@ -382,12 +406,12 @@ const FIG = {
 // every outline is different: hat with oval wings, two buns, long white beard, fat cheeks, tall knot,
 // helmet, square cap and glasses, silver bun, bare topknot, two loops
 const PEOPLE = [
-  { face: 'round', eye: ['plain', 7], brow: 'bar', nose: 'garlic', mouth: 'flat', beard: 'tuft', stache: 'handle', hat: 'square', wing: 'oval' },
+  { face: 'round', eye: ['plain', 7], brow: 'thin', nose: 'garlic', mouth: 'flat', beard: 'tuft', stache: 'handle', hat: 'square', wing: 'oval' },
   { face: 'round', eye: ['lady', -8], brow: 'thin', nose: 'small', mouth: 'lips', beard: 'none', stache: 'none', hat: 'buns', wing: 'none', strap: false, extra: 'pair' },
   { face: 'long', eye: ['plain', 0, 3], brow: 'old', nose: 'long', mouth: 'flat', beard: 'white', stache: 'white', hat: 'round', wing: 'none' },
   { face: 'pear', eye: ['happy'], brow: 'thin', nose: 'garlic', mouth: 'smile', beard: 'none', stache: 'none', hat: 'round', wing: 'droop' },
   { face: 'long', eye: ['lady', 8], brow: 'thin', nose: 'small', mouth: 'smile', beard: 'none', stache: 'none', hat: 'knot', wing: 'none', strap: false, extra: 'side' },
-  { face: 'square', eye: ['stare'], brow: 'bar', nose: 'garlic', mouth: 'sulk', beard: 'curls', stache: 'brush', hat: 'helm', wing: 'none', strap: false, extra: 'tassel' },
+  { face: 'square', eye: ['plain', -3], brow: 'worry', nose: 'garlic', mouth: 'sulk', beard: 'curls', stache: 'brush', hat: 'helm', wing: 'none', strap: false, extra: 'tassel' },
   { face: 'long', eye: ['plain', -6], brow: 'worry', nose: 'long', mouth: 'flat', beard: 'wisp', stache: 'drop', hat: 'cap', wing: 'none', strap: false, extra: 'glasses' },
   { face: 'pear', eye: ['happy'], brow: 'thin', nose: 'small', mouth: 'flat', mark: 'lines', beard: 'none', stache: 'none', hat: 'silver', wing: 'none', strap: false, extra: 'drops' },
   { face: 'square', eye: ['plain', 7], brow: 'bar', nose: 'small', mouth: 'smile', beard: 'none', stache: 'none', hat: 'topknot', wing: 'none', strap: false },
@@ -397,7 +421,7 @@ const drops = ink => print({ [ink]: disc(-92, 72, 9, 9) + disc(92, 72, 9, 9), k:
 const EXTRA = {
   pair: ink => flower(-62, -34, 22, ink) + flower(62, -34, 22, ink),
   side: ink => flower(-52, -44, 27, ink, 6) + print({ y: disc(66, -32, 9, 8) + disc(74, -14, 7, 8), k: cut('30,-52,3 52,-44,5 66,-32,4 74,-14,3 74,6,1') + ring(66, -32, 9, 4, 8) + ring(74, -14, 7, 4, 8) }, .6),
-  tassel: () => print({ r: area('0,-112! 16,-120 22,-138 12,-150 0,-154 -14,-150 -22,-136 -16,-120'), k: cut('0,-110,5 17,-120,6 23,-138,6 12,-152,6 0,-156,5 -15,-151,6 -24,-136,6 -16,-119,6 0,-110,5') + cut('-2,-148,1 -4,-132,4 -1,-118,1') + cut('9,-144,1 10,-130,3.5 6,-120,1') }),
+  tassel: () => print({ r: area('0,-90! 15,-95 21,-108 13,-119 0,-123 -14,-119 -21,-107 -15,-95'), k: cut('0,-89,5 16,-95,6 22,-108,6 13,-120,6 0,-124,5 -15,-120,6 -22,-107,6 -15,-94,6 0,-89,5') + cut('-3,-118,1 -5,-106,4 -2,-95,1') + cut('8,-116,1 9,-105,3.5 5,-96,1') }),
   glasses: () => print({ k: ring(-37, 47, 27, 7, 18) + ring(37, 47, 27, 7, 18) + cut('-11,42,4 0,37,6 11,42,4') + cut2('63,42,6 76,36,5') }, .5),
   drops: () => drops('g'),
   comb: ink => print({ y: sym('0,-66! 30,-58 40,-40! 20,-44 0,-46!'), k: symcut('0,-67,5 30,-59,6 42,-38,6') + symcut('0,-45,5 20,-43,5 42,-38,4') + cut2('12,-62,2 13,-48,3') + cut2('24,-58,2 26,-46,3') }, .7) + print({ [ink]: disc(0, -62, 10, 9), k: ring(0, -62, 10, 5, 10) }, .6) + drops(ink),
@@ -406,7 +430,7 @@ const EXTRA = {
 // plain = key block only, nothing printed in colour: for people who cannot be chosen now
 // out   = sent into exile: a pale second pull without fresh ink, hat gone, head in the board
 const ROBE = { y: 'rg', r: 'gy', g: 'ry', p: 'yg', w: 'rg' };
-const PALE = '#a4988a';
+const BARE = '--huang:var(--zhi,#fff0d2);--hong:var(--zhi,#fff0d2);--lv:var(--zhi,#fff0d2)', PALE = '--mo:#9a8e80;' + BARE;
 const plankBoard = () => print({ y: area('-116,101! 116,97! 120,158! -118,162!'), k: bar(-120, 101, 120, 97, 8) + bar(-122, 162, 124, 158, 9) + bar(-117, 98, -119, 165, 8) + bar(117, 94, 121, 161, 9) + bar(-118, 131, -104, 131, 3) + bar(104, 128, 119, 128, 3) }) + word('流', -74, 130, 52) + word('放', 76, 127, 52);
 const personBody = (n, { plain = false, out = false, ink = 'r', more = {} } = {}) => {
   const p = { ...PEOPLE[(n - 1) % 10], ...more }, bare = plain || out;
@@ -414,24 +438,27 @@ const personBody = (n, { plain = false, out = false, ink = 'r', more = {} } = {}
   const d = sym('0,92! 44,96! 92,112 124,150 134,200 136,300! 0,300!');
   const body = print({ [bare ? 'w' : ink]: d, k: cut2('40,96,4 92,111,9 124,150,9 134,200,9 136,300,8') + cut2('84,128,1 98,150,7 102,190,1') + cut2('40,190,1 46,220,6 44,260,1') })
     + print({ w: area('-40,92! -6,132 4,146! 14,130 44,94! 30,90! 0,112 -28,90!'), k: cut('-44,90,5 -10,130,7 6,150,4') + cut('48,92,5 20,124,7 2,148,4') }, .7);
-  if (!out) return body + head(o);
+  if (!out) return plain ? `<g style="${BARE}">${body + head(o)}</g>` : body + head(o);
   const own = ['buns', 'knot', 'loops', 'silver'].includes(p.hat);   // her own hair stays, the flowers go
-  const h = head({ ...o, hat: own ? p.hat : 'messy', wing: 'none', strap: false, mouth: p.mouth === 'none' ? 'none' : 'sulk', extra: p.extra === 'glasses' ? EXTRA.glasses() : own ? cut('-50,-30,7 -62,0,5 -56,30,.5') .replace(/^/, `<path fill="${INK.k}" d="`) + '"/>' : '' });
-  return `<g style="--mo:${PALE}">${body}</g>` + plankBoard() + `<g style="--mo:${PALE}">${h}</g>`;
+  const h = head({ ...o, hat: own ? p.hat : 'messy', wing: 'none', strap: false, mouth: p.mouth === 'none' ? 'none' : 'sulk', extra: p.extra === 'glasses' ? EXTRA.glasses() : own ? print({ k: cut('-50,-30,7 -62,0,5 -56,30,.5') }) : '' });
+  return `<g style="${PALE}">${body}</g>` + plankBoard() + `<g style="${PALE}">${h}</g>`;
 };
 // face: the crop for small seats. The face always fits, hat and robe show as far as the seat allows.
-export const person = (n, { plain = false, out = false, sky = 'g', face = false } = {}) => svg(face ? '-100 -70 200 190' : '-122 -128 244 292', personBody(n, { plain, out, ink: ROBE[sky][n % 2] }), 'person' + (plain ? ' plain' : '') + (out ? ' out' : '')).replace('<svg', `<svg preserveAspectRatio="xMidY${face ? 'Mid' : 'Max'} meet"`);
+export const person = memo((n, { plain = false, out = false, sky = 'g', face = false } = {}) => svg(face ? out ? '-124 -50 248 216' : '-100 -70 200 190' : '-122 -128 244 292', personBody(n, { plain, out, ink: ROBE[sky][n % 2] }), 'person' + (plain ? ' plain' : '') + (out ? ' out' : '')).replace('<svg', `<svg overflow="visible" preserveAspectRatio="xMidY${face ? 'Mid' : 'Max'} meet"`));
 
 // nobody here yet: a chair, key lines only
-export const emptySeat = () => svg('-122 -128 244 292', print({ w: area('-104,56! -96,20 -84,-30 -50,-70 0,-84 50,-70 84,-30 96,20 104,56! 88,58! 80,24 68,-20 40,-52 0,-64 -40,-52 -68,-20 -80,24 -88,58!') + rect(-20, -64, 40, 148) + area('-104,84! 104,84! 112,110! -112,110!') + rect(-100, 110, 14, 190) + rect(86, 110, 14, 190) + area('-86,110! 86,110! 86,132! 60,126 0,122 -60,126 -86,132!'),
+export const emptySeat = memo(() => svg('-122 -128 244 292', print({ w: area('-104,56! -96,20 -84,-30 -50,-70 0,-84 50,-70 84,-30 96,20 104,56! 88,58! 80,24 68,-20 40,-52 0,-64 -40,-52 -68,-20 -80,24 -88,58!') + rect(-20, -64, 40, 148) + area('-104,84! 104,84! 112,110! -112,110!') + rect(-100, 110, 14, 190) + rect(86, 110, 14, 190) + area('-86,110! 86,110! 86,132! 60,126 0,122 -60,126 -86,132!'),
   k: symcut('0,-85,8 51,-71,9 86,-30,9 98,20,9 106,58,7') + symcut('0,-63,5 40,-51,6 67,-20,6 79,24,6 87,60,5') + cut2('86,58,6 97,66,7 106,56,6') + bar(-20, -62, -20, 84, 6) + bar(20, -62, 20, 84, 6) + bar(-94, 62, -94, 84, 8) + bar(94, 62, 94, 84, 8)
     + bar(-108, 84, 108, 84, 8) + bar(-116, 110, 116, 110, 9) + bar(-105, 82, -114, 112, 7) + bar(105, 82, 114, 112, 7) + bar(-100, 110, -100, 300, 8) + bar(-86, 112, -86, 300, 6) + bar(86, 112, 86, 300, 6) + bar(100, 110, 100, 300, 8) + cut('-86,133,6 -60,126,6 0,122,6 60,126,6 86,133,6')
-    + spiral(-1, -22, 12, { w: 5 }) + spiral(1, 22, 12, { w: 5, dir: -1, a: 3.1 }) + bar(-20, -42, 20, -42, 3.5) + bar(-20, 46, 20, 46, 3.5) }), 'person empty', '空位').replace('<svg', '<svg preserveAspectRatio="xMidYMax meet"');
+    + spiral(-1, -22, 12, { w: 5 }) + spiral(1, 22, 12, { w: 5, dir: -1, a: 3.1 }) + bar(-20, -42, 20, -42, 3.5) + bar(-20, 46, 20, 46, 3.5) }), 'person empty', '空位').replace('<svg', '<svg preserveAspectRatio="xMidYMax meet"'));
 
 const WORD = { zhong: '忠臣', chen: '奸臣', xiang: '奸相' };
-export const figure = role => svg('-180 -150 360 420', FIG[role](), 'fig', WORD[role]).replace('<svg', '<svg preserveAspectRatio="xMidYMax meet"');
+export const figure = memo(role => svg('-180 -150 360 420', FIG[role](), 'fig', WORD[role]).replace('<svg', '<svg preserveAspectRatio="xMidYMax meet"'));
 // head only, wings pulled in: stays clear at 60 px and below
-export const bust = role => svg('-128 -142 256 256', role === 'chen' ? g('translate(0 4) rotate(-7)', head({ ...ROLE_HEAD.chen, reach: .66 })) : role === 'xiang' ? head({ ...ROLE_HEAD.xiang, reach: .62 }) + g('translate(-90 74) rotate(-10) scale(.5)', mask()) : head({ ...ROLE_HEAD.zhong, reach: .6 }), 'bust', WORD[role]);
+export const bust = memo(role => svg('-128 -142 256 256', role === 'chen' ? g('translate(0 4) rotate(-7)', head({ ...ROLE_HEAD.chen, reach: .66 })) : role === 'xiang' ? head({ ...ROLE_HEAD.xiang, reach: .62 }) + g('translate(-90 74) rotate(-10) scale(.5)', mask()) : head({ ...ROLE_HEAD.zhong, reach: .6 }), 'bust', WORD[role]));
+
+// somebody, but who? hat and a question mark
+export const unknown = memo(() => svg('-128 -142 256 256', WING.oval(.68) + print({ base: HAT.round.back, k: HAT.round.back }) + print({ w: sym(FACE.round[0]) + area2('70,18! 84,9 96,16 98,34 90,52 78,62 70,54!'), k: cut2('73,20,3 85,10,6 97,18,7 98,36,7 90,53,6 77,64,3') + cut2(FACE.round[1]) }) + print({ base: HAT.round.front, k: HAT.round.front, over: HAT.round.over }) + band() + word('？', 6, 56, 108), 'bust', '不知道是谁'));
 
 /* ---------- lettering: the title face `Kezi`, set as live text ---------- */
 const word = (t, x, y, size, ink = 'k', o = '') => `<text x="${x}" y="${n1(y + size * .38)}" font-size="${size}" text-anchor="middle" font-family="Kezi,serif" fill="${INK[ink]}"${o}>${t}</text>`;
@@ -453,7 +480,7 @@ export const beastBody = (mood = 'bite', dx = 0) => {
     + print({ r: sym('0,0! 12,3 20,14 10,22 0,20'), k: cut2('5,-8,2 7,2,3') + cut2('0,21,6 10,23,6 21,14,6 13,3,3') }, .5) + mouth + print({ ...eyes, k: eyes.k + brow }, .4);
 };
 const knocker = dx => print({ y: ring(0, 62, 36, 13, 18), k: ring(0, 62, 43, 5, 18) + ring(0, 62, 29, 5, 16) }, .7) + beastBody('bite', dx);
-export const beast = (mood, dx) => svg('-80 -76 160 180', mood === 'bite' ? knocker(dx) : beastBody(mood, dx), 'beast');
+export const beast = memo((mood, dx) => svg('-80 -76 160 180', mood === 'bite' ? knocker(dx) : beastBody(mood, dx), 'beast'));
 
 /* ---------- the two emblems ---------- */
 // one ear of grain along a curved stem: outline with teeth, and the cuts between the kernels
@@ -479,7 +506,7 @@ const ratBody = () => print({ w: disc(-51, -15, 25, 14) + disc(51, -15, 25, 14),
   + print({ w: area2('7,2 18,-8 34,-9! 32,4 18,10'), k: disc(-17, 1, 5.5, 8) + disc(23, 1, 5.5, 8) + cut2('3,5,3 15,-9,8 36,-13,4') + cut2('9,9,1.5 20,12,4 33,5,2') + cut2('12,20,1 24,19,3.5 31,12,1') }, .4)
   + print({ w: area('-9,54! 9,54! 8,72! 1,73! 0,56 -1,73! -8,72!'), k: cut('-9.5,54,4 -8,74,4') + cut('9.5,54,4 8,74,4') + cut('0,55,3.5 0,74,3.5') + cut('-9,73,4 9,73,4') }, .5)
   + print({ r: disc(0, 50, 9, 10), k: ring(0, 50, 9, 5, 11) + cut2('13,40,2 36,34,4 64,22,.5') + cut2('14,46,2 38,46,4 66,42,.5') + cut2('13,52,2 34,58,4 58,64,.5') }, .5);
-export const emblem = good => svg('-64 -64 128 128', good ? sheafBody() : g('translate(0 6) scale(.76)', ratBody()), 'emblem ' + (good ? 'good' : 'bad'));
+export const emblem = memo(good => svg('-64 -64 128 128', good ? sheafBody() : g('translate(0 6) scale(.76)', ratBody()), 'emblem ' + (good ? 'good' : 'bad')));
 
 /* ---------- memorials: a folded paper, its folds at the side ---------- */
 // 良策 is a whole sheet. The rats have been at 奸计: a corner is gone.
@@ -489,7 +516,7 @@ const bar = (x1, y1, x2, y2, w = 5) => cut([{ x: x1, y: y1, w: w * .9 }, { x: (x
 const box = (x, y, w, h, t = 5) => bar(x - t / 2, y, x + w + t / 2, y, t) + bar(x + t / 2, y + h, x + w + t / 2, y + h, t * 1.15) + bar(x, y - t / 2, x, y + h + t / 2, t) + bar(x + w, y - t / 2, x + w, y + h + t / 2, t * 1.1);
 const rect = (x, y, w, h) => area(`${x},${y}! ${x + w},${y}! ${x + w},${y + h}! ${x},${y + h}!`);
 const BITE = '52,138,5 43,143,5 38,153,5 42,163,4', BITE2 = '43,161,4 33,163,5 27,171,5 29,182,4', BITE3 = '30,180,4 19,181,5 13,189,5 14,199,4', BITE4 = '15,197,4 6,200,5 1,207,5 2,216,4';
-export function memorial(kind) {
+export const memorial = memo((kind) => {
   const bad = kind === 'bad', good = kind === 'good', h = bad ? 132 : 205;
   const shape = bad ? area('-50,0! 50,0! 50,139! 42,143 37,153 41,163! 32,164 26,172 28,182! 18,182 12,190 13,200! 5,202 1,208 2,214! -50,214! -50,120! -44,116 -42,109 -45,103! -50,100!') : rect(-50, 0, 100, 214);
   const fold = (x, y, t) => print({ w: rect(x, y, 10, h - t), k: bar(x - 4, y, x + 12, y, 3.5) + bar(x + 10, y - 2, x + 10, y + h - t, 4) + bar(x + 11, y + h - t, x - 4, y + h - t + 4, 4) }, .6);
@@ -505,7 +532,7 @@ export function memorial(kind) {
     : bad ? print({ k: area('-43,8! 43,7! 43,58! -43,57!') }) + word('奸计', 0, 33, 36, 'y')
     : print({ y: rect(-24, 22, 48, 118), k: box(-24, 22, 48, 118, 5) }, .8) + word('奏', 0, 54, 38) + word('折', 0, 104, 38);
   return svg('-58 -16 130 240', fold(60, -10, 12) + fold(51, -5, 5) + page + pic + label, 'memorial ' + kind, good ? '良策' : bad ? '奸计' : '奏折');
-}
+});
 
 /* ---------- seals ---------- */
 const paw = (x, y, m = 1) => print({ y: area(put('-14,-10 0,-15 13,-9 16,4! 13,13 5,10! 1,14 -4,10! -11,13 -16,4!', x, y, 1, m)), k: cut(put('-16,5,4 -14,-10,6 0,-15,6 13,-9,6 16,5,4', x, y, 1, m)) + cut(put('-16,4,4 -11,13,6 -5,9,4', x, y, 1, m)) + cut(put('-5,10,4 1,14,6 6,9,4', x, y, 1, m)) + cut(put('5,10,4 13,13,6 16,4,4', x, y, 1, m)) }, .7);
@@ -514,25 +541,25 @@ const sealBody = () => print({ r: area('-58,-6! -66,18 -58,48 -66,76! -54,78! -4
   + print({ y: area('-34,-8! 34,-8! 44,8! -44,8!') + area('-48,8! 48,8! 50,50! -50,50!'), r: rect(-51, 50, 102, 11), k: cut('-34,-9,6 34,-9,6') + cut('-35,-10,6 -46,9,6') + cut('35,-10,6 46,9,6') + bar(-52, 8, 52, 8, 7) + bar(-49, 5, -52, 62, 7) + bar(49, 5, 52, 62, 7) + bar(-50, 49, 50, 49, 6) + bar(-55, 62, 55, 62, 8)
     + cut('-36,39,4 -36,19,5') + cut('-38,19,5 -14,19,5') + cut('-16,18,5 -16,40,5') + cut('-27,38,5 -14,38,5') + cut('-26,29,5 -26,40,4') + cut('36,39,4 36,19,5') + cut('38,19,5 14,19,5') + cut('16,18,5 16,40,5') + cut('27,38,5 14,38,5') + cut('26,29,5 26,40,4') + bar(0, 17, 0, 41, 5) })
   + g('translate(0 -36) scale(.62)', beastBody('yes'));
-export const seal = () => svg('-74 -84 148 154', sealBody(), 'seal', '掌印');
+export const seal = memo(() => svg('-74 -84 148 154', sealBody(), 'seal', '掌印'));
 
 // the two voting seals. 赞成: a square block, its beast laughs. 反对: a round block, its beast puts its tongue out.
 const ROUND = '-84,44 -80,16 -58,-2 -28,-10 0,-12 28,-10 58,-2 80,16 84,44 78,70 56,88 28,96 0,98 -28,96 -56,88 -78,70';
-export const voteSeal = (yes, text = yes ? '赞成' : '反对') => svg('-96 -82 192 186', yes
+export const voteSeal = memo((yes, text = yes ? '赞成' : '反对') => svg('-96 -82 192 186', yes
   ? g('translate(0 -28) scale(.74)', beastBody('yes'))
     + print({ r: area('-84,-6! -70,-12! 72,-12! 84,-3! 86,88! 74,96! -76,96! -86,86!'), k: bar(-72, -12, 72, -12, 8) + bar(-87, -2, -70, -14, 7) + bar(70, -14, 86, -1, 7) + bar(-85, -6, -87, 88, 8) + bar(85, -5, 87, 88, 9) + bar(-89, 85, -74, 97, 8) + bar(89, 86, 72, 97, 9) + bar(-78, 96, 76, 96, 10) })
     + paw(-60, -11, -1) + paw(60, -11) + word(text, 0, 45, text.length > 1 ? 72 : 96)
   : g('translate(0 -28) scale(.74)', beastBody('no', 3))
     + print({ base: area(ROUND), k: area(ROUND), over: [['w', cut('-72,34,1 -60,12,4 -34,2,1') + cut('72,54,1 62,74,4 38,86,1')]] })
-    + paw(-50, -6, -1) + paw(50, -6) + word(text, 0, 45, text.length > 1 ? 64 : 92, 'y'), yes ? 'vs yes' : 'vs no', text);
+    + paw(-50, -6, -1) + paw(50, -6) + word(text, 0, 45, text.length > 1 ? 64 : 92, 'y'), yes ? 'vs yes' : 'vs no', text));
 // what the seals leave on the paper: a block and an oval
-export const stamp = yes => svg('-62 -34 124 68', g(`rotate(${yes ? -3 : 3})`, yes
+export const stamp = memo(yes => svg('-62 -34 124 68', g(`rotate(${yes ? -3 : 3})`, yes
   ? `<path fill="${INK.r}" d="${area('-58,-24! -52,-30! 53,-29! 58,-23! 57,25! 52,30! -51,29! -58,24!')}"/><path fill="${INK.k}" d="${box(-51, -23, 102, 46, 3.5)}"/>` + word('赞成', 0, 0, 42)
-  : `<path fill="${INK.k}" d="${area('-60,0 -52,-20 -28,-30 0,-32 28,-30 52,-20 60,0 52,20 28,30 0,32 -28,30 -52,20', 9)}"/><path fill="none" stroke="${INK.y}" stroke-width="2.4" d="${area('-53,0 -46,-15 -25,-24 0,-26 25,-24 46,-15 53,0 46,15 25,24 0,26 -25,24 -46,15', 9)}"/>` + word('反对', 0, 0, 38, 'y')), 'stamp ' + (yes ? 'yes' : 'no'), yes ? '赞成' : '反对');
+  : `<path fill="${INK.k}" d="${area('-60,0 -52,-20 -28,-30 0,-32 28,-30 52,-20 60,0 52,20 28,30 0,32 -28,30 -52,20', 9)}"/><path fill="none" stroke="${INK.y}" stroke-width="2.4" d="${area('-53,0 -46,-15 -25,-24 0,-26 25,-24 46,-15 53,0 46,15 25,24 0,26 -25,24 -46,15', 9)}"/>` + word('反对', 0, 0, 38, 'y')), 'stamp ' + (yes ? 'yes' : 'no'), yes ? '赞成' : '反对'));
 
 // the chancellor's hat, without anybody under it yet
 const hatBody = () => print({ base: HAT.square.back, k: HAT.square.back }) + WING.bar(.72) + print({ base: HAT.square.front, k: HAT.square.front, over: HAT.square.over }) + band();
-export const hat = () => svg('-142 -122 284 136', hatBody(), 'hat', '宰相');
+export const hat = memo(() => svg('-142 -122 284 136', hatBody(), 'hat', '宰相'));
 
 /* ---------- powers on the scheme track, 100 x 100 ---------- */
 const slip = (x, y, w = 24, h = 40, ink = 'w') => print({ [ink]: rect(x, y, w, h), k: box(x, y, w, h, 5) }, .6);
@@ -547,7 +574,7 @@ const POWER = {
   end: () => g('translate(0 6) scale(.42)', head({ ...ROLE_HEAD.xiang, reach: .5, beard: 'none' })),
 };
 const POWERNAME = { peek: '先看奏折', look: '查底细', point: '传印', exile: '流放', veto: '都压下', end: '奸党获胜' };
-export const power = k => svg('-52 -52 104 104', POWER[k](), 'power ' + k, POWERNAME[k]);
+export const power = memo(k => svg('-52 -52 104 104', POWER[k](), 'power ' + k, POWERNAME[k]));
 
 /* ---------- the closed card: a gate, two leaves, two knockers that keep an eye on your neighbours ---------- */
 const leaf = m => {   // drawn for the left leaf, hinge at x 0, seam at x 180
@@ -557,16 +584,16 @@ const leaf = m => {   // drawn for the left leaf, hinge at x 0, seam at x 180
   const body = `<path fill="${INK.r}" d="${rect(-10, -60, 200, 720)}"/>` + print({ k: bar(62, -60, 62, 660, 4) + bar(118, -60, 118, 660, 4) + grain }) + print({ y, k }, .8);
   return svg('0 0 180 600', (m < 0 ? g('translate(180 0) scale(-1 1)', body) : body) + g(`translate(${m < 0 ? 76 : 104} 288) scale(.98)`, knocker(m < 0 ? 6 : -6)) + `<path fill="${INK.k}" d="${m < 0 ? bar(2, -60, 2, 660, 7) : bar(178, -60, 178, 660, 7)}"/>`, 'leaf ' + (m < 0 ? 'rt' : 'lt')).replace('<svg', `<svg preserveAspectRatio="${m < 0 ? 'xMinYMid' : 'xMaxYMid'} slice"`);
 };
-export const cardBack = () => leaf(1) + leaf(-1);
+export const cardBack = memo(() => leaf(1) + leaf(-1));
 
 /* ---------- what is printed behind a figure, 360 x 600, anchored at the bottom ---------- */
-const flame = (x, y, k, m = 1) => print({ p: area(put('0,0! -26,-14 -34,-46 -18,-74 -22,-104! -4,-88 4,-62! 14,-84 10,-120! 34,-90 38,-50 28,-18!', x, y, k, m)), k: cut(put('0,-10,1 -12,-34,4 -6,-60,1', x, y, k, m)) + cut(put('12,-10,1 20,-40,4 16,-70,1', x, y, k, m)) }, .8);
+const flame = (x, y, k, m = 1, ink = 'p') => print({ [ink]: area(put('0,0! -26,-14 -34,-46 -18,-74 -22,-104! -4,-88 4,-62! 14,-84 10,-120! 34,-90 38,-50 28,-18!', x, y, k, m)), k: cut(put('0,-10,1 -12,-34,4 -6,-60,1', x, y, k, m)) + cut(put('12,-10,1 20,-40,4 16,-70,1', x, y, k, m)) }, .8);
 const GROUND = {
   zhong: () => [[62, 92, 1.15, 1, 0], [300, 60, 1.25, -1, 0], [30, 250, .9, 1, 0], [338, 262, .9, -1, 0], [180, 22, .8, 1, 0]].map(a => { const c = cloud(...a); return print({ g: c.a, k: c.k }); }).join(''),
-  chen: () => [[40, 60, 24], [120, 22, 18], [308, 44, 27], [226, 74, 17], [338, 150, 19], [22, 168, 20], [30, 300, 22], [340, 318, 24]].map(c => print({ y: disc(...c, 16), k: coin(c[0], c[1], c[2] - 2) })).join(''),
+  chen: () => [[40, 60, 24], [120, 22, 18], [308, 44, 27], [226, 74, 17], [344, 300, 20], [16, 300, 20]].map(c => print({ r: disc(...c, 16), k: coin(c[0], c[1], c[2] - 2) })).join(''),
   xiang: () => [[20, 560, 1.9, 1], [340, 560, 1.9, -1], [84, 580, 1.5, -1], [276, 580, 1.5, 1], [46, 330, .8, 1], [320, 320, .8, -1]].map(a => flame(...a)).join(''),
 };
-export const ground = role => svg('0 0 360 600', GROUND[role](), 'ground').replace('<svg', '<svg preserveAspectRatio="xMidYMin slice"');
+export const ground = memo(role => svg('0 0 360 600', GROUND[role](), 'ground').replace('<svg', '<svg preserveAspectRatio="xMidYMin slice"'));
 
 /* ---------- printed blocks for CSS border-image: 60 x 60, slice 20. Real colours, a data URI cannot read variables ---------- */
 export const COLOR = { w: '#fff0d2', y: '#f9b418', r: '#ee4c1f', g: '#22a37c', p: '#6d2b7d', k: '#1b1110' };
@@ -588,50 +615,59 @@ export function frame(ink) {
 
 /* ---------- small signs ---------- */
 // a firecracker: three failed votes and the court blows up
-export const cracker = lit => svg('-20 -34 40 68', (lit ? print({ y: path(Array.from({ length: 16 }, (_, i) => { const a = i / 16 * Math.PI * 2, r = i % 2 ? 11 : 22; return [Math.cos(a) * r, -12 + Math.sin(a) * r * 1.05]; })), k: path(Array.from({ length: 16 }, (_, i) => { const a = i / 16 * Math.PI * 2, r = i % 2 ? 11 : 22; return [Math.cos(a) * r, -12 + Math.sin(a) * r * 1.05]; })) }) : '')
-  + print({ [lit ? 'r' : 'w']: area('-9,-12! 9,-12! 10,28! -10,28!'), k: bar(-10, -12, 10, -12, 4) + bar(-10, -13, -10, 30, 4.5) + bar(10, -13, 10, 30, 4.5) + bar(-12, 29, 12, 29, 5) + bar(-10, 1, 10, 1, 3) + bar(-10, 17, 10, 17, 3) + cut('0,-13,3 -2,-22,3.5 5,-30,1') }, .6) + (lit ? print({ y: path(Array.from({ length: 14 }, (_, i) => { const a = i / 14 * Math.PI * 2, r = i % 2 ? 6 : 14; return [Math.cos(a) * r, -17 + Math.sin(a) * r]; })) }, .1) : ''), 'cracker');
-export const gong = () => svg('-36 -36 72 72', print({ y: disc(-3, 4, 25, 18), k: ring(-3, 4, 24, 7, 18) + ring(-3, 4, 11, 3, 12) }, .8) + print({ r: disc(17, -15, 9, 10), k: ring(17, -15, 9, 5, 10) + cut('22,-20,6 33,-31,6') }, .5), 'gong');
+export const cracker = memo(lit => svg('-20 -34 40 68', (lit ? print({ y: path(Array.from({ length: 16 }, (_, i) => { const a = i / 16 * Math.PI * 2, r = i % 2 ? 11 : 22; return [Math.cos(a) * r, -12 + Math.sin(a) * r * 1.05]; })), k: path(Array.from({ length: 16 }, (_, i) => { const a = i / 16 * Math.PI * 2, r = i % 2 ? 11 : 22; return [Math.cos(a) * r, -12 + Math.sin(a) * r * 1.05]; })) }) : '')
+  + print({ [lit ? 'r' : 'w']: area('-9,-12! 9,-12! 10,28! -10,28!'), k: bar(-10, -12, 10, -12, 4) + bar(-10, -13, -10, 30, 4.5) + bar(10, -13, 10, 30, 4.5) + bar(-12, 29, 12, 29, 5) + bar(-10, 1, 10, 1, 3) + bar(-10, 17, 10, 17, 3) + cut('0,-13,3 -2,-22,3.5 5,-30,1') }, .6) + (lit ? print({ y: path(Array.from({ length: 14 }, (_, i) => { const a = i / 14 * Math.PI * 2, r = i % 2 ? 6 : 14; return [Math.cos(a) * r, -17 + Math.sin(a) * r]; })) }, .1) : ''), 'cracker'));
+export const gong = memo(() => svg('-36 -36 72 72', print({ y: disc(-3, 4, 25, 18), k: ring(-3, 4, 24, 7, 18) + ring(-3, 4, 11, 3, 12) }, .8) + print({ r: disc(17, -15, 9, 10), k: ring(17, -15, 9, 5, 10) + cut('22,-20,6 33,-31,6') }, .5), 'gong'));
 const SIGN = {
   pause: () => rect(-15, -17, 11, 34) + rect(4, -17, 11, 34),
   play: () => area('-13,-18! 17,0! -13,18!'),
   skip: () => area('-18,-17! 2,0! -18,17!') + area('0,-17! 15,-3! 15,3! 0,17! 3,0!') + rect(13, -18, 7, 36),
   menu: () => rect(-18, -17, 36, 8) + rect(-18, -4, 36, 8) + rect(-18, 9, 36, 8),
 };
-export const sign = k => svg('-22 -22 44 44', `<path fill="currentColor" d="${SIGN[k]()}"/>`, 'sign');
+export const sign = memo(k => svg('-22 -22 44 44', `<path fill="currentColor" d="${SIGN[k]()}"/>`, 'sign'));
 
 /* ---------- pictures ---------- */
-// an arm that comes from somewhere on the left and points right
-const arm = (ink, cuff = 'y') => print({ [ink]: area('-44,-22! -90,-40 -170,-52! -170,60! -120,62 -74,46 -44,26!'), k: cut('-42,-22,5 -90,-41,7 -172,-53,6') + cut('-42,26,5 -74,47,7 -120,63,8 -172,61,6') + cut('-62,-8,1 -96,-12,5 -140,-10,1') + cut('-70,18,1 -104,24,5 -146,20,1') })
-  + print({ [cuff]: area('-46,-25! -26,-20! -24,19! -44,29!'), k: cut('-47,-27,6 -25,-20,6') + cut('-25,-22,6 -23,21,6') + cut('-24,19,6 -45,30,6') + cut('-46,-27,6 -44,31,6') }, .7) + hand('point');
+// a sleeve that comes from somewhere on the left; an arm is a sleeve with a hand that points right
+const sleeve = (ink, cuff = 'y') => print({ [ink]: area('-44,-22! -90,-40 -170,-52! -170,60! -120,62 -74,46 -44,26!'), k: cut('-42,-22,5 -90,-41,7 -172,-53,6') + cut('-42,26,5 -74,47,7 -120,63,8 -172,61,6') + cut('-62,-8,1 -96,-12,5 -140,-10,1') + cut('-70,18,1 -104,24,5 -146,20,1') })
+  + print({ [cuff]: area('-46,-25! -26,-20! -24,19! -44,29!'), k: cut('-47,-27,6 -25,-20,6') + cut('-25,-22,6 -23,21,6') + cut('-24,19,6 -45,30,6') + cut('-46,-27,6 -44,31,6') }, .7);
+const arm = (ink, cuff) => sleeve(ink, cuff) + hand('point');
 const place = (x, y, k, body, m = 1, rot = 0) => g(`translate(${x} ${y}) rotate(${rot}) scale(${n1(k * m * 100) / 100} ${k})`, body);
 const keyPattern = (x0, x1, y, h = 22, s = 30) => { let d = ''; for (let x = x0; x < x1; x += s) d += cut(`${x + 2},${y + h},4 ${x + 2},${y},4`) + cut(`${x},${y},4 ${x + s - 7},${y},4`) + cut(`${x + s - 8},${y - 1},4 ${x + s - 8},${y + h - 7},4`) + cut(`${x + s - 7},${y + h - 7},4 ${x + 9},${y + h - 7},4`) + cut(`${x + 10},${y + h - 6},4 ${x + 10},${y + 8},4`) + cut(`${x + 9},${y + 8},4 ${x + 17},${y + 8},3`) + cut(`${x},${y + h},4 ${x + s + 2},${y + h},4`); return d; };
 
 // Everybody points at somebody. One of them wears a mask: look at the second red face.
-export function hero() {
+export const hero = memo(() => {
   const P = (n, ink, more) => personBody(n, { ink, more });
   const robe = (ink, x = '') => print({ [ink]: sym('0,96! 46,98! 100,116 134,156 146,300! 0,300!'), k: cut2('42,98,4 100,115,9 134,156,9 147,302,8') + cut2('92,140,1 108,166,7 112,210,1') + x });
   const loyal = robe('r') + head(ROLE_HEAD.zhong);
   const sly = robe('g') + g('rotate(-4)', head({ ...ROLE_HEAD.chen, reach: .8 }));
   const boss = robe('p') + head({ ...ROLE_HEAD.xiang, beard: 'none', reach: .84 }) + g('translate(-15 -2) rotate(-5) scale(.9)', mask());
-  const sky = [[-168, -52, .9, 1, 0], [172, -60, .9, -1, 0]].map(a => { const c = cloud(...a); return print({ r: c.a, k: c.k }); }).join('');
+  const sky = [[-166, -44, .86, 1, 0], [168, -50, .86, -1, 0]].map(a => { const c = cloud(...a); return print({ r: c.a, k: c.k }); }).join('');
   // the last row only shows on tall phones, see style.css
-  const far = place(-172, 76, .56, P(1, 'r')) + place(176, 72, .56, P(9, 'r')) + place(4, 44, .56, P(3, 'g'));
+  const far = place(-172, 76, .56, P(1, 'r')) + place(184, 68, .56, P(9, 'r')) + place(4, 44, .56, P(3, 'g'));
   const tableTop = print({ g: rect(-250, 448, 500, 60), k: bar(-250, 446, 250, 446, 9) + keyPattern(-246, 250, 458, 20, 28) });
   return svg('-230 -90 460 576', `<g class="far">${sky + far}</g>`
     + place(-214, 214, .68, P(6, 'g')) + place(216, 210, .68, P(4, 'r'))
     + place(-20, 146, .66, arm('r', 'w'), 1, -8) + place(22, 112, .66, arm('g', 'w'), -1, 24)
-    + place(-90, 158, .68, P(2, 'r', { eye: ['lady', 9] })) + place(94, 156, .68, P(10, 'g'))
+    + place(-90, 158, .68, P(2, 'r', { eye: ['lady', 9] })) + place(86, 156, .68, P(10, 'g'))
     + place(-136, 300, .78, sly) + place(138, 298, .78, boss)
     + place(0, 284, .92, loyal)
     + place(-102, 392, .92, arm('g', 'y'), 1, -27) + place(103, 392, .92, arm('p', 'y'), -1, 27)
     + tableTop + place(0, 426, .72, sealBody()), 'hero').replace('<svg', '<svg preserveAspectRatio="xMidYMax slice"');
-}
+});
 
 // Two public moments with the same plan: for 良策 the grain runs down to the people, for 奸计 the coins run up to the rat.
-const bowl = ink => print({ [ink]: area('-46,118! -44,40 -34,12! -14,22! -10,118!') + area('46,118! 44,40 34,12! 14,22! 10,118!'), k: cut2('34,11,6 45,42,8 47,120,8') + cut2('14,22,5 10,60,6 9,120,6') + cut2('28,48,1 30,76,5 26,112,1') })
+const bowl = ink => print({ [ink]: area('-60,170! -44,40 -34,12! -14,22! -10,170!') + area('60,170! 44,40 34,12! 14,22! 10,170!'), k: cut2('34,11,6 45,42,8 61,172,8') + cut2('14,22,5 10,60,6 9,172,6') + cut2('28,48,1 32,86,6 30,130,1') })
   + print({ y: area('-31,-8! -18,-26 0,-33 18,-26 31,-8!'), k: symcut('0,-34,6 18,-27,6 33,-7,6') + cut('-10,-22,1 -5,-18,4 -4,-12,1') + cut('6,-26,1 10,-21,4 10,-14,1') })
   + print({ [ink === 'r' ? 'w' : 'r']: area('-38,-9! 38,-9! 30,14 15,25! -15,25! -30,14'), k: bar(-42, -9, 42, -9, 7) + cut2('39,-9,6 30,15,7 14,26,6') + bar(-17, 26, 17, 26, 6) + cut('-24,2,1 0,7,4 24,2,1') }, .8)
   + [1, -1].map(m => print({ w: area(put('20,4! 36,-4 46,2 46,16 36,24 22,22!', 0, 0, 1, m)), k: cut(put('19,3,4 36,-5,6 47,2,6 47,16,6 36,25,6 21,22,4', 0, 0, 1, m)) + cut(put('21,10,1.5 31,9,3', 0, 0, 1, m)) + cut(put('21,16,1.5 32,16,3', 0, 0, 1, m)) }, .6)).join('');
+// a head from behind, and one of the townspeople seen from behind: 1 holds up a bowl, 0 holds up a coin
+const nape = (knot = '') => print({ w: area2('52,-64! 66,-74 78,-66 80,-46 72,-28 58,-22!'), k: cut2('53,-62,3 66,-75,6 79,-67,7 81,-46,7 72,-27,7 58,-20,4') })
+  + print({ base: sym('0,-128 36,-122 58,-98 64,-60 56,-22 34,2 0,10') + knot, k: sym('0,-128 36,-122 58,-98 64,-60 56,-22 34,2 0,10') + knot, over: [['w', cut('0,-118,1 2,-60,5 0,4,1') + cut2('18,-114,1 28,-60,5 18,-4,1') + cut2('38,-102,1 48,-62,5 40,-20,1')]] });
+const KNOT = { wild: disc(4, -138, 20, 9) + cut('-6,-146,9 -24,-166,6 -46,-164,.5') + cut('6,-150,9 12,-178,6 0,-194,.5') + cut('16,-144,9 38,-160,6 58,-150,.5'), one: disc(0, -140, 22, 11), two: disc(-36, -124, 24, 11) + disc(36, -124, 24, 11) };
+const folk = (x, y, ink, knot, gets) => place(x, y, 1, (gets ? g('translate(0 -148)', bowl(ink))
+  : print({ [ink]: area('8,-4! 6,-60 12,-112! 44,-108! 50,-50 58,20!'), k: cut('8,0,6 6,-60,8 11,-114,7') + cut('45,-110,7 51,-50,9 60,22,9') + cut('26,-90,1 28,-56,6 24,-20,1') }) + print({ y: disc(26, -160, 24, 14), k: coin(26, -160, 22) }, .8) + hand('hold', 27, -124, -90, 1, 1.15))
+  + print({ [ink]: sym('0,2! 34,6! 62,26 72,62 76,260! 0,260!'), k: cut2('30,4,5 62,26,9 73,62,9 78,262,9') + cut2('46,70,1 52,110,6 48,170,1') }) + print({ k: area('-20,-14! 20,-14! 24,8! -24,8!') }) + g('scale(.56)', nape(KNOT[knot])));
+const TOWN = [[-196, 'g', 'one'], [196, 'r', 'two'], [-100, 'r', 'two'], [100, 'g', 'one'], [0, 'y', 'one']];
 const kernels = (list) => list.map(([x, y, r]) => area(put('-9,0! -3,-4.5 4,-4 9,0! 4,4 -3,4.5', x, y, 1, 1, r))).join('');
 const plank = m => {   // a gate leaf, swung open towards us
   const q = s => put(s, 0, 0, 1, m); let y = '', k = '';
@@ -646,21 +682,121 @@ const SCENE = {
     const K = []; for (let i = 0; i < 9; i++) for (let j = -7; j <= 7; j++) { const t = i / 8, x = j * (11 + t * 24) + (i % 2 ? 9 : 0), y = 344 + i * 31 + Math.abs(j) * (4 - t * 3); if (Math.abs(x) < 78 + t * 260) K.push([x, y, 1.57 - j * (.09 - t * .05)]); }
     const flow = print({ y: sym('0,318! 88,326! 104,352 150,384 214,398 260,402! 260,660! 0,660!'), k: cut2('88,322,7 104,352,9 150,384,9 214,398,9 262,402,8') + cut2('56,352,1 74,392,7 124,430,8 196,446,7 250,448,2') + cut2('26,390,1 44,444,7 96,486,8 170,504,7 250,508,2') + kernels(K) });
     const inside = print({ y: rect(-92, 146, 184, 200), k: kernels([[-74, 168, .3], [-70, 200, -.5], [-78, 232, .8], [-66, 262, -.2], [-80, 292, .5], [74, 172, -.4], [68, 204, .6], [79, 234, -.7], [67, 268, .2], [80, 298, -.5], [-56, 160, 1.2], [54, 162, -1]]) });
-    return wall + inside + plank(1) + plank(-1) + print({ base: roof, k: roof, over: [['y', ribs], ['w', cut2('0,26,4 48,27,3')]] }) + print({ y: disc(0, 12, 17, 12), k: ring(0, 12, 17, 7, 12) })
-      + flow + place(0, 232, .76, head({ ...ROLE_HEAD.zhong, reach: .1, wing: 'none' })) + hand('hold', 94, 262, 0, -1, 1.15) + hand('hold', -94, 262, 0, 1, 1.15)
-      + place(-196, 496, 1, bowl('r')) + place(196, 496, 1, bowl('g')) + place(-100, 520, 1.06, bowl('g')) + place(100, 520, 1.06, bowl('r')) + place(0, 498, 1.1, bowl('r'));
+    const sleeves = print({ r: area2('18,262! 60,268 92,284! 98,326! 60,336 18,330!'), k: cut2('50,264,4 78,275,8 96,284,6') + cut2('96,327,6 70,337,8 50,338,5') }) + print({ g: area2('84,278! 98,282! 104,328! 88,334!'), k: cut2('83,276,6 99,282,6') + cut2('87,335,6 105,328,6') + cut2('84,275,5 88,336,5') + cut2('98,280,6 104,330,6') }, .7) + hand('hold', 112, 303, 0, -1, 1.1) + hand('hold', -112, 303, 0, 1, 1.1);
+    return wall + inside + plank(1) + plank(-1) + sleeves + print({ base: roof, k: roof, over: [['y', ribs], ['w', cut2('0,26,4 48,27,3')]] }) + print({ y: disc(0, 12, 17, 12), k: ring(0, 12, 17, 7, 12) })
+      + flow + place(0, 232, .76, head({ ...ROLE_HEAD.zhong, reach: .1, wing: 'none' })) 
+      + TOWN.map(([x, ink, knot]) => folk(x, x % 200 ? 622 : 610, ink, knot, 1)).join('');
   },
   bad() {
-    const moon = print({ y: disc(-168, 66, 34, 18), k: ring(-168, 66, 34, 7, 18) });
-    const robe = print({ r: sym('0,262! 62,266 126,292 166,350 184,470! 0,470!'), k: cut2('58,262,5 126,291,10 167,350,10 186,472,9') + cut2('124,322,1 142,360,8 148,410,1') });
-    const tail = print({ w: area('150,420! 214,396 226,330 196,284 200,236 226,214! 232,224! 214,246 212,280 244,330 232,408 164,446!'), k: cut('150,418,4 214,396,7 226,330,7 196,284,6 200,236,6 228,212,3') + cut('163,447,4 232,409,7 245,330,7 213,280,6 215,246,5 234,222,3') });
-    let cd = '', ck = ''; for (const [x, y] of [[-88, 346], [-44, 338], [2, 334], [46, 339], [90, 347], [-66, 326], [-22, 316], [24, 316], [68, 327], [0, 300]]) { cd += disc(x, y, 22, 14); ck += coin(x, y, 20); }
+    const robe = print({ r: sym('0,218! 56,222 116,246 156,300 180,420 190,780! 0,780!'), k: cut2('52,221,5 116,245,10 157,300,10 181,420,10 191,782,9') + cut2('118,280,1 134,316,8 140,362,1') });
+    const tail = print({ w: area('146,322! 196,300 208,254 190,216 194,178 218,160! 224,170! 210,186 208,216 226,258 214,314 160,348!'), k: cut('146,320,4 196,299,7 208,254,7 190,216,6 194,178,6 220,158,3') + cut('159,349,4 214,315,7 227,258,7 209,216,6 211,187,5 226,168,3') });
+    let cd = '', ck = ''; for (const [x, y] of [[-88, 268], [-46, 262], [0, 259], [46, 262], [88, 268], [-62, 250], [-20, 243], [24, 244], [66, 251]]) { cd += disc(x, y, 21, 14); ck += coin(x, y, 19); }
     const heap = print({ y: cd, k: ck });
-    const box = print({ y: area('-124,352! 124,352! 104,506! -104,506!'), k: bar(-132, 352, 132, 352, 11) + cut('-124,346,9 -104,510,9') + cut('124,346,9 104,510,10') + bar(-110, 506, 110, 506, 11) + cut('-96,366,4 -80,492,4') + cut('96,366,4 80,492,4') + bar(-96, 368, 96, 368, 4) + bar(-82, 491, 82, 491, 4) }) + word('税', 0, 430, 104);
+    const box = print({ y: area('-124,272! 124,272! 106,414! -106,414!'), k: bar(-132, 272, 132, 272, 11) + cut('-124,266,9 -106,418,9') + cut('124,266,9 106,418,10') + bar(-112, 414, 112, 414, 11) + cut('-98,286,4 -84,400,4') + cut('98,286,4 84,400,4') + bar(-98, 287, 98, 287, 4) + bar(-86, 399, 86, 399, 4) }) + word('税', 0, 340, 98);
     const give = (x, y, k, m, r) => place(x, y, k, arm('w', 'w') + print({ y: disc(62, -8, 20, 14), k: coin(62, -8, 18) }), m, r);
-    const fly = [[-176, 250, 17], [-206, 318, 13], [150, 236, 14]].map(c => print({ y: disc(...c, 13), k: coin(c[0], c[1], c[2] - 1) })).join('');
-    return moon + tail + robe + fly + place(0, 168, 1.72, ratBody()) + heap + box + hand('hold', -84, 352, 4, 1, 1.35) + hand('hold', 84, 352, -4, -1, 1.35)
-      + give(-172, 428, 1, 1, -30) + give(176, 436, 1, -1, 30) + give(-138, 548, 1.05, 1, -46) + give(142, 552, 1.05, -1, 46) + give(-20, 610, 1.1, 1, -80);
+    const fly = [[-170, 196, 16], [-206, 250, 13], [-184, 44, 15], [190, 62, 13], [-212, 128, 10]].map(c => print({ y: disc(...c, 13), k: coin(c[0], c[1], c[2] - 1) })).join('');
+    return tail + robe + fly + place(0, 134, 1.5, ratBody()) + heap + box + hand('hold', -84, 272, 4, 1, 1.3) + hand('hold', 84, 272, -4, -1, 1.3)
+      + give(-182, 356, .96, 1, -26) + give(186, 362, .96, -1, 26) + TOWN.map(([x, ink, knot]) => folk(x, x % 200 ? 640 : 622, ink === 'r' ? 'w' : ink, knot, 0)).join('');
+  },
+  // somebody is thrown out of the city. We only see him from behind: nobody in particular, no side given away.
+  exile() {
+    const hill = print({ g: area('-262,520! -262,372! -226,340 -196,330 -150,364 -112,388 -60,372 -10,408 40,388 84,340 122,302 150,314 176,346 206,308 232,290 262,298! 262,520!'), k: cut('-264,372,8 -226,340,9 -196,330,8 -150,364,8 -112,388,6') + cut('-130,384,2 -60,372,7 -10,408,8 40,388,8 84,340,9 122,302,9 150,314,8 186,360,5') + cut('168,352,2 206,308,8 232,290,9 264,298,9') + cut('112,330,1 124,360,7 122,398,1') + cut('228,318,1 236,348,7 232,388,1') + cut('-202,354,1 -192,380,7 -196,414,1') });
+    let bricks = '', teeth = '', tl = '';
+    for (let r = 0; r < 9; r++) { const y = 490 + r * 30; bricks += bar(-262, y, 262, y, 3.5); for (let x = -250 + (r % 2 ? 26 : 0); x < 262; x += 52) bricks += bar(x, y, x, y + 30, 3.5); }
+    for (let x = -250; x < 262; x += 62) { teeth += rect(x, 450, 36, 42); tl += bar(x, 490, x, 448, 7) + bar(x - 3, 450, x + 39, 450, 7) + bar(x + 36, 448, x + 36, 490, 7); }
+    const wall = print({ w: teeth + rect(-262, 490, 524, 290), k: tl + bar(-262, 490, 262, 490, 8) + bricks });
+    let sd = '', sk = ''; for (const x of [22, 58, 102, 138]) for (const y of [622, 664, 706]) { sd += disc(x, y, 10, 10); sk += ring(x, y, 10, 5, 10); }
+    const arch = '-12,780! -12,640 6,588 42,556 80,546 118,556 154,588 172,640 172,780!';
+    const gate = print({ base: area(arch), k: area(arch) }) + print({ r: area('8,780! 8,646 22,604 50,578 76,571! 76,780!') + area('84,780! 84,571! 110,578 138,604 152,646 152,780!') }, .4) + print({ y: sd, k: sk }, .6) + print({ y: ring(66, 690, 12, 5, 12) + ring(94, 690, 12, 5, 12), k: '' }, .4);
+    const star = Array.from({ length: 24 }, (_, i) => { const a = i / 24 * Math.PI * 2 - .2, q = i % 2 ? 78 : i % 4 ? 136 : 114; return [-6 + Math.cos(a) * q, 292 + Math.sin(a) * q]; });
+    const burst = `<path fill="${INK.y}" stroke="${INK.k}" stroke-width="9" stroke-linejoin="bevel" d="${path(star)}"/>`;
+    const leg = print({ g: area('-62,-190! 38,-190! 20,-50! -24,-44!'), k: cut('-64,-192,7 -24,-42,6') + cut('40,-192,7 20,-48,6') + cut('-20,-160,1 -8,-110,5 -6,-66,1') }, .5) + print({ y: area('-30,-56! 26,-62! 26,-36! -26,-30!'), k: cut('-32,-56,5 28,-62,5') + cut('-28,-29,5 28,-36,5') + cut('-30,-58,5 -26,-28,5') + cut('26,-64,5 26,-34,5') }, .5) + boot();
+    const back = print({ k: area('-32,-6! -58,20 -60,62! 60,62! 58,20 32,-6!') })
+      + print({ y: area('-60,40! -104,30 -150,-10 -176,-52! -214,-20! -190,44 -130,98 -76,116!') + area('60,40! 100,26 140,-18 160,-62! 200,-36! 186,34 132,96 76,116!'), k: cut('-58,40,4 -104,30,9 -150,-10,9 -178,-54,8') + cut('-214,-18,8 -190,44,9 -130,98,9 -76,118,5') + cut('-179,-56,7 -217,-18,7') + cut('58,40,4 100,26,9 140,-18,9 161,-64,8') + cut('201,-34,8 186,34,9 132,96,9 76,118,5') + cut('158,-65,7 204,-34,7') + cut('-166,2,1 -140,34,7 -110,54,1') + cut('158,-6,1 134,28,7 108,46,1') })
+      + [[8, 250, 14], [84, 236, -30]].map(([x, y, r]) => place(x, y, 1.2, boot(), 1, r)).join('')
+      + print({ y: area('-60,36! 0,26 60,36! 92,92 112,160 124,226! 60,250 0,244 -70,256 -120,226! -112,160 -92,92'), k: cut('-58,36,5 0,26,6 58,36,5') + cut('60,34,6 92,92,10 112,160,10 126,228,9') + cut('-60,34,6 -92,92,10 -112,160,10 -122,228,9') + cut('-122,226,8 -70,257,9 0,245,8 60,251,9 126,226,8') + cut('0,150,2 4,196,8 -2,238,2') + cut('-56,160,1 -62,204,7 -74,238,1') + cut('58,160,1 66,202,7 80,232,1') })
+      + print({ g: area('-104,120! 0,134 104,120! 110,142! 0,156 -110,142!'), k: cut('-106,119,6 0,133,7 106,119,6') + cut('-112,143,6 0,157,7 112,143,6') + cut('-30,126,4 -30,152,4') + cut('30,126,4 30,152,4') }, .7)
+      + nape(KNOT.wild) + hand('palm', -200, -62, -34, 1, 1.35) + hand('palm', 190, -76, 30, -1, 1.35);
+    return hill + burst + place(84, 168, .62, back, 1, 18) + wall + gate + place(-58, 340, 1.85, leg, 1, -114)
+      + place(-116, 88, .72, WING.oval(.9) + print({ base: HAT.round.back, k: HAT.round.back }) + print({ base: HAT.round.front, k: HAT.round.front, over: HAT.round.over }) + band(), 1, -24);
+  },
+  // three votes in a row failed: everybody fights
+  chaos() {
+    const Y = 232, star = (r, n, f) => path(Array.from({ length: n * 2 }, (_, i) => { const a = i / (n * 2) * Math.PI * 2 - .1, q = i % 2 ? r * f : r * (i % 4 ? 1 : .84); return [Math.cos(a) * q, Y + Math.sin(a) * q]; }));
+    const bang = `<path fill="${INK.y}" d="${star(300, 13, .68)}"/><path fill="${INK.r}" stroke="${INK.k}" stroke-width="7" stroke-linejoin="bevel" d="${star(236, 13, .72)}"/>`;
+    const limb = (x, y, r, k, ink, m = 1, kind = 'hold') => place(x, y, k, sleeve(ink, 'w') + hand(kind, kind === 'palm' ? 2 : -4, 0, kind === 'palm' ? 90 : 0, 1, 1.5), m, r);
+    const kick = (x, y, r, ink, m = 1) => place(x, y, 1.15, print({ [ink]: area('-30,-110! 24,-110! 16,-30! -20,-28!'), k: cut('-31,-112,6 -20,-26,6') + cut('25,-112,6 16,-28,6') + cut('-8,-90,1 -3,-64,5 -3,-40,1') }, .6) + boot(), m, r);
+    const who = (n, x, y, r, more) => place(x, y, .66, head({ ...PEOPLE[n - 1], skin: 'w', cheek: true, reach: .68, extra: PEOPLE[n - 1].extra ? EXTRA[PEOPLE[n - 1].extra]('y') : '', ...more }), 1, r);
+    let pd = disc(0, Y, 70, 20), pk = '', pc = '';
+    for (const a of [-1.5, -.72, 0, .74, 1.5, 2.3, 3.1, 3.9]) {
+      const d = 66, r = 39, x = Math.cos(a) * d, y = Y + Math.sin(a) * d, q = []; pd += disc(x, y, r, 16);
+      for (let i = -6; i <= 6; i++) { const t = a + i * .21; q.push({ x: x + Math.cos(t) * r, y: y + Math.sin(t) * r, w: 10 - Math.abs(i) * .9 }); }
+      pk += cut(q); pc += spiral(x + Math.cos(a) * 9, y + Math.sin(a) * 9, r * .46, { w: 7, turns: 1.1, a: a + .6, dir: Math.cos(a) < 0 ? 1 : -1 });
+    }
+    const dust = print({ w: pd, k: pk + pc });
+    // the three firecrackers of the failed votes have gone off
+    const fuse = (x, r) => place(x, Y + 11, 1.6, print({ r: area('-10,-16! 10,-16! 11,28! -11,28!'), k: bar(-11, -16, 11, -16, 4) + bar(-11, -17, -11, 30, 4.5) + bar(11, -17, 11, 30, 5) + bar(-13, 29, 13, 29, 5) + bar(-11, -2, 11, -2, 3) + bar(-11, 16, 11, 16, 3) + cut('0,-17,3.5 -3,-27,4 5,-36,1') }, .6), 1, r);
+    const pop = `<path fill="${INK.y}" stroke="${INK.k}" stroke-width="7" stroke-linejoin="bevel" d="${path(Array.from({ length: 26 }, (_, i) => { const a = i / 26 * Math.PI * 2, q = i % 2 ? 51 : i % 4 ? 84 : 71; return [Math.cos(a) * q, Y + Math.sin(a) * q]; }))}"/>` + fuse(-31, -24) + fuse(33, 22) + fuse(0, -2);
+    const memo = (x, y, r, k) => place(x, y, k, print({ w: rect(-30, -56, 60, 112), k: box(-30, -56, 60, 112, 7) + bar(-14, -40, -14, 40, 6) + bar(2, -40, 2, 26, 6) + bar(17, -40, 17, 36, 6) }), 1, r);
+    // behind the desk: three pairs of feet that used to be officials
+    const c1 = cloud(-150, 642, 1.3, 1, 0), c2 = cloud(150, 642, 1.3, -1, 0);
+    const desk = g('rotate(-2.5 0 560)', print({ r: rect(-280, 566, 560, 220), k: bar(-280, 580, 280, 580, 7) + cut2('232,600,1 226,660,7 232,760,2') + cut2('66,600,1 60,670,7 66,760,2') }) + print({ y: c1.a + c2.a, k: c1.k + c2.k }, .8)
+      + print({ g: rect(-280, 532, 560, 42), k: bar(-280, 530, 280, 530, 10) + bar(-280, 576, 280, 576, 9) + keyPattern(-270, 270, 541, 22, 29) }));
+    return bang + limb(-206, 318, -30, .7, 'g') + limb(206, 322, 30, .7, 'y', -1, 'palm')
+      + kick(-74, 372, 200, 'g') + kick(6, 396, 178, 'y', -1) + kick(82, 368, 158, 'g', -1)
+      + who(3, -166, 236, -76, { eye: ['stare'] }) + who(10, 157, 234, 74, { eye: ['stare'] })
+      + who(7, -114, 124, -38, { mouth: 'wail', stache: 'none', beard: 'none' }) + who(5, 116, 122, 38, { mouth: 'wail', eye: ['stare'], brow: 'hook' }) + who(4, 0, 84, -3, { eye: ['stare'], mouth: 'wail', brow: 'hook' })
+      + dust + pop + memo(-196, 446, 24, .78) + memo(198, 440, -20, .78) + desk + place(-142, 502, .74, sealBody(), 1, -17) + memo(150, 524, 78, .74) + place(166, 498, .5, hatBody(), 1, 14);
+  },
+  // the loyal side wins: his straight hat is a shoulder pole, grain on one end, the rat on the other
+  goodwin() {
+    const clouds = [[-96, -94, .62, 1, 0], [104, -96, .62, -1, 0], [-206, -84, .6, -1, 0], [210, -84, .6, 1, 0]].map(a => { const c = cloud(...a); return print({ y: c.a, k: c.k }); }).join('');
+    const robe = print({ r: sym('0,92! 70,96 140,118 190,156! 0,170!'), k: cut2('66,94,5 140,117,10 194,158,9') });
+    const rope = print({ k: bar(-164, -50, -164, 6, 5) });
+    const rat = place(172, 56, .66, ratBody(), 1, 180) + print({ r: area('150,-10! 194,-10! 206,16! 138,16!'), k: bar(148, -10, 196, -10, 6) + cut('149,-12,6 137,18,6') + cut('195,-12,6 207,18,6') }, .7) + print({ w: area('166,-50! 180,-50! 180,-10! 164,-10!'), k: bar(165, -50, 164, -8, 5) + bar(180, -50, 181, -8, 5) }, .6) + print({ y: rect(158, -46, 30, 9), k: box(158, -46, 30, 9, 4) }, .5);
+    return clouds + robe + rope + place(-164, 50, 1, sheafBody()) + g('translate(-6 0)', rat)
+      + place(0, 4, .98, WING.bar(1.05) + head({ ...ROLE_HEAD.zhong, eye: ['happy'], wing: 'none', mouth: 'none' }));
+  },
+  // the schemers win: the mask is off, the seal is his
+  badwin() {
+    const fire = [[-190, 128, 1.1, 1], [190, 128, 1.1, -1], [-128, 134, .8, -1], [128, 134, .8, 1]].map(a => flame(...a, 'y')).join('');
+    const robe = print({ p: sym('0,92! 66,96 136,112 190,150! 0,170!'), k: cut2('60,94,5 136,111,10 194,152,9') });
+    const cs = [[-196, -84, 17], [-150, -14, 13], [-204, 2, 14], [204, -4, 14], [150, -96, 12]].map(c => print({ y: disc(...c, 13), k: coin(c[0], c[1], c[2] - 1) })).join('');
+    return fire + cs + robe + place(0, 2, .96, head({ ...ROLE_HEAD.xiang, beard: 'none' }))
+      + place(-150, 62, .62, mask(), 1, -16) + place(150, 74, .8, sealBody(), 1, 8) + hand('hold', -112, 88, 8, 1, 1.25) + hand('hold', 112, 92, -8, -1, 1.25);
   },
 };
-export const scene = kind => svg('-230 0 460 600', SCENE[kind](), 'scene ' + kind).replace('<svg', '<svg preserveAspectRatio="xMidYMax slice"');
+// One framing for every phone: full width, and whatever height there is. At 372 x 300 you see 387 of the 720 units.
+// All faces, hats and the joke sit inside those 387; taller boxes show more story above (good) or below (the others).
+const VIEW = { good: ['-240 -27 480 720', 'Mid'], bad: ['-240 0 480 720', 'Min'], exile: ['-240 0 480 720', 'Min'], chaos: ['-240 0 480 720', 'Min'], goodwin: ['-222 -122 444 246', 'Mid'], badwin: ['-222 -122 444 246', 'Mid'] };
+export const scene = memo(kind => svg(VIEW[kind][0], SCENE[kind](), 'scene ' + kind).replace('<svg', `<svg preserveAspectRatio="xMidY${VIEW[kind][1]} slice"`));
+
+// a paperweight with a beast on it: this one is not going anywhere
+export const weight = memo((text = '压下') => svg('-84 -66 168 104', g('translate(0 -14) scale(.66)', beastBody('no', -2))
+  + print({ base: area('-78,0! -70,-7! 70,-7! 78,0! 78,30! 70,37! -70,37! -78,30!'), k: area('-78,0! -70,-7! 70,-7! 78,0! 78,30! 70,37! -70,37! -78,30!'), over: [['y', bar(-68, 30, 68, 30, 2.5) + bar(-68, 0, -36, 0, 2.5) + bar(36, 0, 68, 0, 2.5)]] })
+  + paw(-50, -3, -1) + paw(50, -3) + word(text, 0, 15, 32, 'y'), 'weight', text));
+
+// the player's own two hands on the edge of the desk, always the same
+export const hands = memo(ink => svg('-190 -44 380 92', print({ k: rect(-260, 30, 520, 60) }) + [1, -1].map(m => place(-104 * m, 8, 1.2, print({ [ink]: area('-34,24! -74,10 -150,16! -150,80! 24,80! 20,38!'), k: cut('-30,22,5 -74,9,8 -152,15,8') + cut('-52,38,1 -74,48,6 -96,50,1') }) + print({ y: area('-38,10! 16,14! 20,36! -36,34!'), k: cut('-40,9,6 18,13,6') + cut('-38,35,6 22,37,6') + cut('-38,7,5 -36,38,5') + cut('16,11,6 20,40,6') }, .7) + hand('hold', -11, -5, -4, 1, 1.15), m)).join(''), 'hands').replace('<svg', '<svg preserveAspectRatio="xMidYMax slice"'));
+
+// what is in his heart? The person who was looked at opens the robe. Same robe, same face, same light for both answers.
+// loyal: one whole red heart between two ears of grain. schemer: a black heart, gnawed through, somebody lives in it.
+export const side = memo((camp, n = 0) => {
+  const good = camp === 'good';
+  const robe = print({ g: sym('0,44! 46,48! 112,76 160,126 200,290! 0,290!'), k: cut2('42,48,5 112,75,10 161,126,10 202,292,9') });
+  const shirt = print({ w: sym('0,48! 26,52! 74,104 104,164 96,226 84,290! 0,290!') });
+  const lapel = print({ y: area2('18,46! 42,44! 92,100 122,164 112,228 102,292! 78,292! 88,226 98,166 70,108'), k: cut2('43,42,7 93,100,8 123,164,8 113,228,8 103,294,7') + cut2('17,45,6 70,108,7 98,166,7 88,226,7 77,294,6') });
+  const sleeves = print({ g: area2('124,206! 150,176 176,168! 196,292! 134,292! 140,250 126,212'), k: cut2('122,208,3 150,175,8 178,166,4') + cut2('126,212,6 140,250,8 134,292,6') }) + print({ w: area2('110,178! 130,164! 150,194! 128,212!'), k: cut2('109,178,6 131,163,6') + cut2('130,162,6 151,195,6') + cut2('151,194,6 127,213,6') + cut2('110,176,6 129,214,6') }, .7) + hand('hold', 110, 168, 24, -1, 1.25) + hand('hold', -110, 168, -24, 1, 1.25);
+  const H = '0,-40! 16,-60 42,-66 64,-48 68,-16 50,20 24,48 0,70!';
+  const L = '0,-42,9 16,-61,11 43,-67,12 66,-49,12 70,-16,12 51,21,12 24,49,11 0,72,9';
+  let heart;
+  if (good) heart = ['-6,80 -62,62 -84,6 -66,-52', '6,80 62,62 84,6 66,-52'].map(c => { const [o, k] = ear(c, 12, .2, 9); return edged(o, 'y', 8) + `<path fill="${INK.k}" d="${cut(parse(c).map((p, j) => ({ ...p, w: [7, 5, 4, 1][j] }))) + k}"/>`; }).join('')
+    + g('scale(.86)', print({ r: sym(H), k: symcut(L) }) + word('忠', 0, 0, 88));
+  else {
+    const hole = disc(32, 22, 27, 13);
+    const d = area('0,-40! -16,-60 -42,-66 -64,-48 -68,-16 -50,20 -24,48 0,72! 24,52 52,26 68,2! 52,2 44,-10 54,-18 42,-30 52,-40 46,-56 34,-64 16,-60');
+    heart = g('scale(.98)', print({ w: area('10,48! 40,66 78,62 96,38 88,16 104,0! 110,8! 100,20 108,42 84,74 40,80 4,66!'), k: cut('10,46,4 40,65,6 78,61,6 95,38,6 87,16,5 106,-2,3') + cut('4,68,5 40,81,6 84,75,6 109,42,6 101,20,5 112,9,3') })
+      + print({ base: d, k: d, over: [['w', disc(-22, 34, 5, 7)]] }) + word('奸', -18, -20, 72, 'y')) + `<path fill="${INK.r}" d="${hole}"/>` + place(32, 25, .36, ratBody());
+  }
+  return svg(n ? '-140 -150 280 420' : '-150 36 300 234', robe + shirt + lapel + g('translate(0 180)', heart) + sleeves + (n ? g('translate(0 -42) scale(.8)', head({ ...PEOPLE[(n - 1) % 10], skin: 'w', cheek: true, reach: .68, extra: PEOPLE[(n - 1) % 10].extra ? EXTRA[PEOPLE[(n - 1) % 10].extra]('r') : '' })) : ''), 'side ' + camp, good ? '忠臣一边' : '奸党一边').replace('<svg', '<svg overflow="visible" preserveAspectRatio="xMidYMax meet"');
+});

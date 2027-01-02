@@ -135,6 +135,8 @@ def recut(ch, shape, adv, vy, vx, tol=7, rise=.028):
 def best(ch):
     """笔画多的字少加粗一点，免得糊在一起"""
     shape, adv = outline(ch)
+    if ch in '0123456789':  # 数字再重一点、大一点，和汉字放在一起才压得住
+        return affinity.translate(affinity.scale(recut(ch, shape, adv, 22, 15), 1.08, 1.08, origin=(0, 0)), 12, 0), adv * 1.08 + 24
     for vy, vx in ((17, 5), (14, 4), (11, 3), (8, 2), (5, 1)):
         q = recut(ch, shape, adv, vy, vx)
         if holes_in(q) >= holes_in(shape) and len(parts(q)) >= len(parts(shape)) - 1:

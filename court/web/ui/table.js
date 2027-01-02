@@ -1,7 +1,7 @@
 // 桌面：座位、两排奏折、中间的话、轮到自己时的操作。每人一部手机、一部手机轮流用、自己先试一局，都用这里
 import { html, cls, useState, useEffect, useLayoutEffect, useRef, useFresh, clock, toast, Sheet } from './lib.js';
 import * as art from './art.js';
-import { no, who, mateText, factText, votesOf, powerText, titleOf, powerName, KIND_NAME, ROLES, TITLES, POWERS } from './words.js';
+import { no, who, factText, votesOf, powerText, titleOf, powerName, KIND_NAME, ROLES, TITLES, POWERS } from './words.js';
 import { NEED, TRIES } from '../core/cards.js';
 import { lineText } from '../core/lines.js';
 
@@ -10,8 +10,8 @@ export const phaseName = g => (g.stage === 'deal' ? '看身份' : g.stage === 'o
 export const Art = ({ svg, kind }) => html`<span class=${cls('art', kind)} aria-hidden="true" dangerouslySetInnerHTML=${{ __html: svg }}></span>`;
 // 座位上的名字：地方小，四个字缩小一点，再长就分成两行
 export const Name = ({ text }) => { const w = [...text].reduce((n, c) => n + (c > '\u00ff' ? 1 : 0.6), 0); return html`<span class=${cls('t nm', w > 3.2 && 'n4', w > 4.2 && 'n5')}>${text}</span>`; };
-// 只给一个人看的画面（看身份、选奏折、传手机）换成绿色的纸，和大家一起看的黄色桌面分开
-export const useGreen = on => useLayoutEffect(() => { if (!on) return undefined; const { classList } = document.documentElement; classList.add('green'); return () => classList.remove('green'); }, [!!on]);
+// 只给一个人看的画面换一种颜色的纸（g 绿，r 红），和大家一起看的黄色桌面分开
+export const usePaper = c => useLayoutEffect(() => { if (!c) return undefined; const { dataset } = document.documentElement; dataset.paper = c; return () => { delete dataset.paper; }; }, [c]);
 const nameOf = g => s => (g.seats.find(x => x.s === s) || {}).name || '';
 const call = (g, s) => who(s, nameOf(g)(s));
 
@@ -36,20 +36,23 @@ export function useHold(wait = 110) {
 }
 
 // ---------- 身份牌：一扇门，按住就打开 ----------
-// 同伴是谁，写在牌的上面：按着牌的手会挡住下面
+// 同伴是谁，写在牌的上面：按着牌的手会挡住下面。
+// 忠臣没有同伴，也照样有这一条；三张牌的底色、字的行数都一样：画面一样亮，旁边的人才没法从你脸上的光猜出身份
 const Mates = ({ g }) => {
   const { me } = g;
-  if (me.role === 'zhong') return null;
-  return html`<div class="mates"><${Art} svg=${art.bust(me.lone ? 'chen' : me.mates.some(m => m.role === 'xiang') ? 'xiang' : 'chen')} kind="face" />
-    ${me.lone ? html`<p class="t">${mateText(me, nameOf(g))}</p>` : html`<p class="t">你的同伴<b class=${cls(me.mates.length > 1 && 'two')}>${me.mates.map(m => html`<span>${who(m.s, nameOf(g)(m.s))}${m.role === 'xiang' ? '（奸相）' : ''}</span>`)}</b></p>`}</div>`;
+  const boss = me.mates.some(m => m.role === 'xiang');
+  const [face, small, big] = me.role === 'zhong' ? [art.unknown(), '你的同伴', '要靠自己找'] : me.lone ? [art.unknown(), '奸臣知道你是谁', '你不知道他们是谁']
+    : [art.bust(boss ? 'xiang' : 'chen'), '你的同伴', me.mates.map(m => html`<span>${who(m.s, nameOf(g)(m.s))}${m.role === 'xiang' ? '（奸相）' : ''}</span>`)];
+  return html`<div class="mates"><${Art} svg=${face} kind="face" /><p class="t">${small}<b class=${cls((me.lone || me.mates.length > 1) && 'two')}>${big}</b></p></div>`;
 };
-export const RoleCard = ({ role }) => html`<div class="inside"><${Art} svg=${art.ground(role)} kind="ground" /><${Art} svg=${art.figure(role)} kind="fig" /><div class="name"><b class="kz">${ROLES[role].name}</b><p class="t">${ROLES[role].tip}</p></div></div>`;
+const halves = t => { const i = t.lastIndexOf('，') + 1; return [t.slice(0, i), t.slice(i)]; };
+export const RoleCard = ({ role }) => html`<div class="inside"><${Art} svg=${art.ground(role)} kind="ground" /><${Art} svg=${art.figure(role)} kind="fig" /><div class="name"><b class="kz">${ROLES[role].name}</b><p class="t">${halves(ROLES[role].tip).map(x => html`<i>${x}</i>`)}</p></div></div>`;
 
 function HoldCard({ g, title, hint, onSeen }) {
   const [on, bind] = useHold();
   useEffect(() => { if (!on) return undefined; const t = setTimeout(onSeen, 250); return () => clearTimeout(t); }, [on]);
   return html`<div class=${cls('hold', on && 'open')} role="button" tabindex="0" aria-label="按住查看身份" ...${bind}>
-    <div class="slot" aria-live="polite">${on && g.me.role !== 'zhong' ? html`<${Mates} g=${g} />` : html`<h2 class="kz">${title}</h2><p class="t">${hint}</p>`}</div>
+    <div class="slot" aria-live="polite">${on ? html`<${Mates} g=${g} />` : html`<h2 class="kz">${title}</h2><p class="t">${hint}</p>`}</div>
     <div class="door">${on && html`<${RoleCard} role=${g.me.role} />`}<${Art} svg=${art.cardBack()} kind="leaves" /></div>
   </div>`;
 }
@@ -59,7 +62,7 @@ export function Peek({ g, label = '按住看身份' }) {
   const [on, bind] = useHold();
   const seen = g.me.facts.map(f => [f.r, factText(f)]).filter(x => x[1]).reverse();
   return html`<button class="link peek t" ...${bind}>${label}</button>
-    ${on && html`<div class="peek-over"><div class="slot">${g.me.role === 'zhong' ? html`<h2 class="kz">你是忠臣</h2><p class="t">松开手就隐藏</p>` : html`<${Mates} g=${g} />`}</div><div class="door"><${RoleCard} role=${g.me.role} /></div>
+    ${on && html`<div class="peek-over"><div class="slot"><${Mates} g=${g} /></div><div class="door"><${RoleCard} role=${g.me.role} /></div>
       ${seen.length > 0 && html`<ul class="facts t">${seen.map(([r, t]) => html`<li><b>第 ${r} 轮</b>${t}</li>`)}</ul>`}</div>`}`;
 }
 
@@ -110,7 +113,7 @@ export function Record({ g, onClose }) {
 // ---------- 座位：一格一个人，脸跟着座位走 ----------
 // 颜色就是状态：掌印是黄的，提名的宰相（或者正要选的人）是红的，现在不能选的人没有上色
 const VOTED = ['tally', 'draw', 'issue', 'veto', 'ready'];
-export const Face = ({ s, look }) => html`<span class="pic"><${Art} svg=${look === 'gone' ? art.gone(s) : art.person(s, { plain: look === 'past', sky: look === 'held' ? 'y' : look === 'named' ? 'r' : 'g' })} kind="person" />
+export const Face = ({ s, look, small }) => html`<span class="pic"><${Art} svg=${art.person(s, look, small)} kind="person" />
   ${look === 'held' ? html`<${Art} svg=${art.seal()} kind="seal" />` : look === 'named' ? html`<${Art} svg=${art.pointing()} kind="pointing" />` : null}</span>`;
 function Seat({ g, x, ask, picked, onPick, open, marks }) {
   const { s } = x;
@@ -128,10 +131,10 @@ function Seat({ g, x, ask, picked, onPick, open, marks }) {
   const know = x.cleared ? '不是奸相' : x.checked && off !== '查过了' ? '查过底细' : '';
   const label = `${no(s)} ${x.name}${x.alive ? '' : '，被流放'}${chair ? '，掌印' : ''}${aide ? (waits ? '，被提名做宰相' : '，宰相') : ''}${know ? `，${know}` : ''}${voted ? (voted === 'yes' ? '，赞成' : '，反对') : ''}${done ? (g.stage === 'vote' ? '，已投票' : '，看完了') : ''}${picked ? '，已选中' : ''}`;
   return html`<button class=${cls('seat', look, can && 'can', picked && 'sel', g.me && g.me.s === s && 'me')} disabled=${!can} aria-pressed=${can ? !!picked : null} aria-label=${label} onClick=${() => onPick(s)}>
-    <${Face} s=${s} look=${look} />
+    <${Face} s=${s} look=${look} small=${g.n > 8} />
     ${know && !role && html`<i class="know t">${know}</i>`}
     ${voted && !role ? html`<span class=${cls('ballot', g.tally && g.tally.absent.includes(s) && 'absent')}><${Art} svg=${art.stamp(voted === 'yes')} kind="stamp" /></span>` : tag && html`<em class=${cls('tag t', tag[1])}>${tag[0]}</em>`}
-    ${done && html`<i class="tick" aria-hidden="true"></i>`}<span class="who"><b class="kz">${s}</b><${Name} text=${x.name || ''} /></span>
+    ${done && html`<i class="tick" aria-hidden="true"></i>`}<span class="who"><b class="kz">${s}</b><${Name} text=${x.name || '号'} /></span>
   </button>`;
 }
 
@@ -175,8 +178,8 @@ export function Moment({ g }) {
   if (g.stage === 'laid' && g.fresh) {
     const f = g.fresh;
     const [name, joke] = TITLES[f.kind][f.title];
-    return html`<div class=${cls('moment', f.kind)} role="status"><h1 class="kz">${f.chaos ? '朝局大乱' : f.kind === 'good' ? '颁布良策' : '奸计得逞'}</h1>
-      <${Art} svg=${art.scene(f.kind)} kind="scene" />
+    return html`<div class=${cls('moment', f.kind, f.chaos && 'chaos')} role="status"><h1 class="kz">${f.chaos ? '朝局大乱' : f.kind === 'good' ? '颁布良策' : '奸计得逞'}</h1>
+      <${Art} svg=${art.scene(f.chaos ? 'chaos' : f.kind)} kind="scene" />
       <footer>${f.chaos && html`<p class="t">三次没通过，直接颁布${KIND_NAME[f.kind]}</p>`}<h2 class="kz">${name}</h2><p class="t">${joke}</p>
         <ol>${Array.from({ length: NEED[f.kind] }, (_, i) => html`<li class=${cls(i < f.at && 'done', i === f.at - 1 && 'new')}>${i < f.at ? html`<${Art} svg=${art.emblem(f.kind === 'good')} kind="em" />` : html`<b class="kz">${i + 1}</b>`}</li>`)}</ol></footer></div>`;
   }
@@ -186,7 +189,7 @@ export function Moment({ g }) {
     const boss = g.say.lines.includes('wasxiang');
     return html`<div class="moment exile" role="status"><h1 class="kz">${boss ? '正是奸相' : '流放'}</h1>
       <${Art} svg=${art.scene('exile')} kind="scene" />
-      <footer><h2 class="kz">${no(s)}</h2><p class="big t">${nameOf(g)(s)}</p><p class="t">${boss ? '被流放的正是奸相！' : '他不是奸相。游戏继续。'}</p></footer></div>`;
+      <footer><h2><b class="kz">${no(s)}</b> <span class="t">${nameOf(g)(s)}</span></h2><p class="t">${boss ? '被流放的正是奸相！' : '他不是奸相。游戏继续。'}</p></footer></div>`;
   }
   return null;
 }
@@ -200,23 +203,28 @@ function Private({ g, ask, send, busy, children }) {
   const say = ask.k === 'draw' ? '压下' : '颁布';
   const title = open ? (ask.k === 'told' ? '查到了' : ask.title) : ask.k === 'told' ? '查到了' : ask.k === 'draw' ? '你抽到三道奏折' : ask.k === 'issue' ? '你拿到两道奏折' : ask.title;
   const hint = open ? ask.hint : ask.k === 'issue' ? `${call(g, g.chair)}交给你的。拿起手机，别让旁边的人看到，再翻开。` : '拿起手机，别让旁边的人看到，再翻开。';
+  usePaper(!open ? 'g' : ask.cards ? 'r' : 'y');
+  const camp = ask.show && ask.show.camp;
+  // 压下的那道盖上镇纸，颁布的那道盖上印：选颁布哪道的时候，另一道就是压下的
+  const mark = i => (!pick ? null : (ask.k === 'draw') === (pick === i + 1) ? html`<${Art} svg=${art.weight('压下')} kind="weight" />` : ask.k === 'issue' ? html`<i class="kz">颁布</i>` : null);
   return html`<main class=${cls('private', ask.k, !open && 'closed')} key=${`${ask.id}${ask.k}${open}`}>
     <header class="slot"><h2 class="kz">${title}</h2><p class="t">${hint}</p></header>
-    ${ask.cards ? html`<div class=${cls('papers', `n${ask.cards.length}`)}>${ask.cards.map((c, i) => (open ? html`<button class=${cls('paper', c, pick === i + 1 && 'sel', pick && pick !== i + 1 && 'other')} disabled=${!need} aria-pressed=${need ? pick === i + 1 : null} aria-label=${`第 ${i + 1} 道，${KIND_NAME[c]}`} onClick=${() => setPick(pick === i + 1 ? 0 : i + 1)}>
-        <${Art} svg=${art.memorial(c)} kind="memorial" />${pick === i + 1 && html`<i class="kz">${say}</i>`}</button>` : html`<div class="paper"><${Art} svg=${art.memorial('back')} kind="memorial" /></div>`))}</div>`
-      : html`<div class="door">${open && html`<div class="inside"><${Art} svg=${art.side(ask.show.camp)} kind="fig" /><div class="name"><b class="kz">${no(ask.show.s)}：${ask.show.camp === 'bad' ? '奸党' : '忠臣'}</b><p class="t">${nameOf(g)(ask.show.s) ? `${nameOf(g)(ask.show.s)}，` : ''}${ask.show.camp === 'bad' ? '可能是奸臣，也可能就是奸相。' : '他站在忠臣这一边。'}</p></div></div>`}<${Art} svg=${art.cardBack()} kind="leaves" /></div>`}
+    ${ask.cards ? html`<div class=${cls('papers', `n${ask.cards.length}`)}>${ask.cards.map((c, i) => (open ? html`<button class=${cls('paper', c, pick && ((ask.k === 'draw') === (pick === i + 1) ? 'down' : 'up'))} disabled=${!need} aria-pressed=${need ? pick === i + 1 : null} aria-label=${`第 ${i + 1} 道，${KIND_NAME[c]}`} onClick=${() => setPick(pick === i + 1 ? 0 : i + 1)}>
+        <${Art} svg=${art.memorial(c)} kind="memorial" />${mark(i)}${ask.k === 'peek' && html`<b class="kz nth">${i + 1}</b>`}</button>` : html`<div class="paper"><${Art} svg=${art.memorial('back')} kind="memorial" /></div>`))}</div>
+        <${Art} svg=${art.hands('g')} kind="hands" />`
+      : html`<div class="door">${open && html`<div class="inside"><${Art} svg=${art.side(camp, ask.show.s)} kind="fig" /><div class="name"><p class="t big">${call(g, ask.show.s)}</p><b class="kz">${camp === 'bad' ? '奸党一边' : '忠臣一边'}</b><p class="t">${camp === 'bad' ? '可能是奸臣，也可能就是奸相。' : '他不是奸臣，也不是奸相。'}</p></div></div>`}<${Art} svg=${art.cardBack()} kind="leaves" /></div>`}
     <div class="acts">${!open ? html`<button class="btn wide" onClick=${() => ready() && setOpen(true)}>${ask.cards ? '翻开奏折' : '看结果'}</button>`
       : ask.btns.map(b => html`<button key=${b.id} class=${cls('btn', b.tone === 'mute' ? 'bare' : 'wide')} disabled=${busy || (!!b.n && !pick)} onClick=${() => ready() && send(b.id, b.n ? [pick] : [])}>${b.n && !pick ? '先点一道' : b.n ? `${say}这道${KIND_NAME[ask.cards[pick - 1]]}` : b.text}</button>`)}</div>
-    ${open && html`<button class="link t" onClick=${() => setOpen(false)}>先扣上</button>`}${children}
+    <button class="link t" style=${open ? '' : 'visibility:hidden'} onClick=${() => setOpen(false)}>先扣上</button>${children}
   </main>`;
 }
 
 // 投票：两方大印。票亮出来以前可以改
-function Vote({ g, ask, send, busy }) {
+function Vote({ g, ask, send, busy, tip }) {
   const { mine } = g;
   return html`<div class="prompt vote"><h2 class="t">${g.aide === (g.me && g.me.s) ? '让你做宰相吗？' : `让 ${call(g, g.aide)}做宰相吗？`}</h2>
     <div class="seals">${[['yes', '赞成', 1], ['no', '反对', 0]].map(([id, t, v]) => html`<button key=${id} class=${cls('vs', id, mine === v && 'mine', mine !== undefined && mine !== v && 'other')} aria-label=${t} aria-pressed=${mine === v} disabled=${busy} onClick=${() => (mine === v ? null : send(id, []))}><${Art} svg=${art.voteSeal(!!v)} kind="seal" /></button>`)}</div>
-    <p class="hint t">${ask ? '超过一半赞成才算通过。' : `你投了${mine ? '赞成' : '反对'}。票亮出来以前可以改。`}</p></div>`;
+    ${ask && tip ? null : html`<p class="hint t">${ask ? '超过一半赞成才算通过。' : `你投了${mine ? '赞成' : '反对'}。票亮出来以前可以改。`}</p>`}</div>`;
 }
 // 票亮出来
 function Result({ g }) {
@@ -245,7 +253,7 @@ export function Table({ g, now, act, solo, tap, marks, talk, tip, children }) {
   const [sheet, setSheet] = useState('');
   const [ghost, ghostHold] = useHold(); // 被流放的人看所有身份：也是按住才显示，免得别人瞄到
   useEffect(() => { setPick(0); setBusy(false); }, [key]);
-  useGreen(ask && (ask.hold || ask.cards || ask.show));
+  usePaper(ask && ask.hold ? 'g' : '');
   const send = async (btn, p) => {
     if (!ready()) return;
     setBusy(true);
@@ -270,7 +278,7 @@ export function Table({ g, now, act, solo, tap, marks, talk, tip, children }) {
     <div class="ring"><div class="side left">${g.seats.slice(0, half).map(seat)}</div><${Tracks} g=${g} onOpen=${() => setSheet('tracks')} /><div class="side right">${g.seats.slice(half).reverse().map(seat)}</div></div>
     <div class="panel">
       ${talk && talk.length > 0 && !voting && html`<ul class="talk t">${talk.map(c => html`<li><b class="kz">${c.s}</b><span>${c.text}</span></li>`)}</ul>`}
-      ${voting ? html`<${Vote} g=${g} ask=${ask} send=${send} busy=${busy} />` : counted ? html`<${Result} g=${g} />` : ask ? html`<${Prompt} ask=${ask} pick=${pick} send=${send} busy=${busy} />` : solo && children ? null : idle(g) ? html`<p class="idle t">${idle(g)}</p>` : null}
+      ${voting ? html`<${Vote} g=${g} ask=${ask} send=${send} busy=${busy} tip=${tip} />` : counted ? html`<${Result} g=${g} />` : ask ? html`<${Prompt} ask=${ask} pick=${pick} send=${send} busy=${busy} />` : solo && children ? null : idle(g) ? html`<p class="idle t">${idle(g)}</p>` : null}
       ${tip && html`<p class="coach t"><b>提示</b>${tip}</p>`}
       ${children}
       <div class="foot">${g.me && !solo && html`<${Peek} g=${g} />`}${g.ghost && html`<button class="link peek t" ...${ghostHold}>按住看所有人</button>`}<button class="link t" onClick=${() => setSheet('record')}>前面几轮</button></div></div>

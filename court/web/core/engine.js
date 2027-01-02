@@ -269,7 +269,7 @@ const ITEM = {
     late: (g, s) => look(g, s, pickOne(g, checkable(g, s))),
   },
   told: {
-    ask: (g, s, it) => ({ title: `${it.s} 号是${CAMP_NAME[it.camp]}${it.camp === 'bad' ? '的人' : ''}`, hint: it.camp === 'bad' ? '可能是奸臣，也可能就是奸相。说不说真话，由你决定。' : '说不说真话，由你决定。', show: { s: it.s, camp: it.camp }, btns: OK }),
+    ask: (g, s, it) => ({ title: `${it.s} 号是${CAMP_NAME[it.camp]}${it.camp === 'bad' ? '的人' : ''}`, hint: '说不说真话，由你决定。', show: { s: it.s, camp: it.camp }, btns: OK }),
     act: () => {},
   },
   pass: {

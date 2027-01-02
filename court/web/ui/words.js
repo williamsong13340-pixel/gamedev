@@ -17,13 +17,6 @@ export function pile(cards) {
   return `${NUM[a]}良策和${NUM[b]}奸计`;
 }
 
-// 同伴：写在身份牌上面，按着牌的手挡不住
-export function mateText(me, name) {
-  if (me.role === 'zhong') return '';
-  if (me.lone) return '奸臣知道你是谁，你不知道他们是谁。';
-  return `你的同伴：${list(me.mates.map(m => `${who(m.s, name(m.s))}${m.role === 'xiang' ? '（奸相）' : ''}`.replaceAll('（', '\u2060（')))}`;
-}
-
 // 自己亲眼看到过的
 export function factText(f) {
   switch (f.k) {
@@ -67,6 +60,5 @@ export function secretText(e) {
 
 export const WHY = { laid: { good: '五道良策都颁布了。', bad: '六道奸计都得逞了。' }, exile: { good: '被流放的正是奸相。' }, elected: { bad: '奸相当上了宰相。' } };
 export const WIN = { good: '忠臣获胜', bad: '奸党获胜' };
-export const roleText = r => ROLES[r].tip;
 export const powerName = k => (k ? POWERS[k].name : '');
 export { KIND_NAME, CAMP_NAME, ROLES, TITLES, POWERS };
