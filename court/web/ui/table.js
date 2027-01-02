@@ -1,5 +1,5 @@
 // 桌面：座位、两排奏折、中间的话、轮到自己时的操作。每人一部手机、一部手机轮流用、自己先试一局，都用这里
-import { html, cls, useState, useEffect, useRef, useFresh, clock, toast, Sheet } from './lib.js';
+import { html, cls, useState, useEffect, useLayoutEffect, useRef, useFresh, clock, toast, Sheet } from './lib.js';
 import * as art from './art.js';
 import { no, who, mateText, factText, votesOf, powerText, titleOf, powerName, KIND_NAME, ROLES, TITLES, POWERS } from './words.js';
 import { NEED, TRIES } from '../core/cards.js';
@@ -8,6 +8,10 @@ import { lineText } from '../core/lines.js';
 export const phaseName = g => (g.stage === 'deal' ? '看身份' : g.stage === 'over' ? '游戏结束' : `第 ${g.round} 轮`);
 // 画都是 art.js 里的字符串，这里放进页面
 export const Art = ({ svg, kind }) => html`<span class=${cls('art', kind)} aria-hidden="true" dangerouslySetInnerHTML=${{ __html: svg }}></span>`;
+// 座位上的名字：地方小，四个字缩小一点，再长就分成两行
+export const Name = ({ text }) => { const w = [...text].reduce((n, c) => n + (c > '\u00ff' ? 1 : 0.6), 0); return html`<span class=${cls('t nm', w > 3.2 && 'n4', w > 4.2 && 'n5')}>${text}</span>`; };
+// 只给一个人看的画面（看身份、选奏折、传手机）换成绿色的纸，和大家一起看的黄色桌面分开
+export const useGreen = on => useLayoutEffect(() => { if (!on) return undefined; const { classList } = document.documentElement; classList.add('green'); return () => classList.remove('green'); }, [!!on]);
 const nameOf = g => s => (g.seats.find(x => x.s === s) || {}).name || '';
 const call = (g, s) => who(s, nameOf(g)(s));
 
@@ -127,7 +131,7 @@ function Seat({ g, x, ask, picked, onPick, open, marks }) {
     <${Face} s=${s} look=${look} />
     ${know && !role && html`<i class="know t">${know}</i>`}
     ${voted && !role ? html`<span class=${cls('ballot', g.tally && g.tally.absent.includes(s) && 'absent')}><${Art} svg=${art.stamp(voted === 'yes')} kind="stamp" /></span>` : tag && html`<em class=${cls('tag t', tag[1])}>${tag[0]}</em>`}
-    <span class="who"><b class="kz">${s}</b><span class="t">${x.name || ''}</span>${done && html`<i class="tick" aria-hidden="true"></i>`}</span>
+    ${done && html`<i class="tick" aria-hidden="true"></i>`}<span class="who"><b class="kz">${s}</b><${Name} text=${x.name || ''} /></span>
   </button>`;
 }
 
@@ -139,7 +143,7 @@ function Say({ g, now, solo }) {
   useEffect(() => { if (!ticking) return undefined; const t = setInterval(() => beat(x => x + 1), 250); return () => clearInterval(t); }, [ticking, st && st.until]);
   const ms = ticking ? st.until - now() : 0;
   const counting = ticking && ms < st.sec * 1000 + 900;
-  const said = g.say.lines.map(k => html`<span>${lineText(solo && k === 'deal' ? 'dealpass' : k).replace(/(\d+)号/g, '$1 号')}</span>`); // 一句一块：换行尽量换在两句中间
+  const said = g.say.lines.map(k => html`<span>${lineText(solo && k === 'deal' ? 'dealpass' : k).replace(/(\d+)号/g, ' $1 号').trim()}</span>`); // 一句一块：换行尽量换在两句中间
   const wait = g.done && ['vote', 'deal'].includes(g.stage) && !solo;
   return html`<div class="say"><${Art} svg=${art.gong()} kind="gong" /><p class="said t" aria-live="polite">${g.paused ? '游戏暂停了。' : said}</p>
     ${!g.paused && counting ? html`<b class=${cls('time kz', ms < 10500 && 'hot')}>${clock(ms)}</b>` : wait ? html`<span class="wait t"><b class="kz">${g.done.length}/${g.seats.filter(x => x.alive).length}</b>${g.stage === 'vote' ? '已投' : '看完'}</span>` : null}</div>`;
@@ -241,6 +245,7 @@ export function Table({ g, now, act, solo, tap, marks, talk, tip, children }) {
   const [sheet, setSheet] = useState('');
   const [ghost, ghostHold] = useHold(); // 被流放的人看所有身份：也是按住才显示，免得别人瞄到
   useEffect(() => { setPick(0); setBusy(false); }, [key]);
+  useGreen(ask && (ask.hold || ask.cards || ask.show));
   const send = async (btn, p) => {
     if (!ready()) return;
     setBusy(true);

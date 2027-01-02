@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 在电脑上测试安卓外壳：bash android/test/run.sh
 #   默认            用 ../web 打一次包；测试 HTTP 服务器、网卡挑选规则、真浏览器里的 hub.html；
-#                   再让 12 部"手机"连上真正的游戏，打完一整局（一共约两分钟）
+#                   再让 12 部"手机"连上真正的游戏，打完一整局（一共约一分钟）
 #   --robolectric   再用 Robolectric 在 Android 6 和 13 的系统代码上启动真正的界面和服务（第一次要下载约 400 MB）
 # 别的游戏也能用这套外壳和测试：court/android/test/run.sh 换掉网页、名字和最后那个“打完一整局”的测试。
 # 下载的东西放在 WEREWOLF_CACHE（默认 ~/.werewolf/cache），不放进仓库。
@@ -38,9 +38,16 @@ fetch "$CACHE" "com/vaadin/external/google/android-json/${JSON#android-json-}/$J
 javac -nowarn -encoding UTF-8 -d "$CLASSES" -cp "$APP/classes" "$HERE"/*.java
 JAVA=(java -cp "$CLASSES:$APP/classes:$APP/stubs:$CACHE/$JSON.jar:$PLATFORM")
 "${JAVA[@]}" com.xiaolang.werewolf.NetInfoTest
-node "$HERE/http.test.mjs" "${JAVA[@]}" com.xiaolang.werewolf.DesktopServer
-node "$HERE/hub.test.mjs" "$HERE/web-stub" "${JAVA[@]}" com.xiaolang.werewolf.DesktopServer
-node "${WEREWOLF_GAME_TEST:-$HERE/web.test.mjs}" "$APP/assets/web" "${JAVA[@]}" com.xiaolang.werewolf.DesktopServer
+# 三套测试互不相干（端口也不一样），一起跑，省一半时间；结果按顺序打印
+OUT="$WEREWOLF_BUILD_DIR/out"; mkdir -p "$OUT"
+node "$HERE/http.test.mjs" "${JAVA[@]}" com.xiaolang.werewolf.DesktopServer > "$OUT/http" 2>&1 & http=$!
+node "$HERE/hub.test.mjs" "$HERE/web-stub" "${JAVA[@]}" com.xiaolang.werewolf.DesktopServer > "$OUT/hub" 2>&1 & hub=$!
+node "${WEREWOLF_GAME_TEST:-$HERE/web.test.mjs}" "$APP/assets/web" "${JAVA[@]}" com.xiaolang.werewolf.DesktopServer > "$OUT/web" 2>&1 & web=$!
+bad=0
+wait $http || bad=1; cat "$OUT/http"
+wait $hub || bad=1; cat "$OUT/hub"
+wait $web || bad=1; cat "$OUT/web"
+[ $bad = 0 ] || { echo "有测试没通过" >&2; exit 1; }
 
 [ "${1:-}" = --robolectric ] || exit 0
 

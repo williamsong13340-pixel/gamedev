@@ -1,6 +1,6 @@
 // 入口：决定现在显示哪个页面，管声音、屏幕常亮、返回键
 import { html, cls, render, useState, useEffect, useRef, useFresh, store, native, toast, onToast, guard, closeSheet, Sheet, Switch, Confirm } from './ui/lib.js';
-import { Table, Art, phaseName } from './ui/table.js';
+import { Table, Art, phaseName, useGreen } from './ui/table.js';
 import { TopBar } from './ui/bar.js';
 import { Over } from './ui/over.js';
 import { HowTo, Help } from './ui/setup.js';
@@ -118,6 +118,7 @@ function RoomScreen({ id, leave, rejoin }) {
   const host = !!room && room.host;
   const speaking = host ? voice.host : voice.guest;
   useScene(room ? sceneOf(g) : 'home');
+  useGreen(!room);
   const mute = useVoice(g, now, speaking);
   const addr = useAddress(sheet === 'qr');
   const asks = room && room.claims.length ? room.claims[room.claims.length - 1].id : 0;

@@ -1,7 +1,7 @@
 // 进房间之前和等人的时候：首页、加入、等候室
 import { html, cls, useState, useEffect, useMemo, store, native, toast, Sheet } from './lib.js';
 import * as art from './art.js';
-import { Art, Face } from './table.js';
+import { Art, Face, Name } from './table.js';
 import { Cast, HowTo, Rules, Help } from './setup.js';
 import { post, net } from './net.js';
 import { configure } from '../core/config.js';
@@ -122,7 +122,7 @@ export function Lobby({ s, run, start }) {
     const tag = m && (!m.on ? '掉线了' : m.host ? '房主' : '');
     return html`<button key=${seat} class=${cls('seat', !m && 'empty', m && m.id === me.id && 'me', m && !m.on && 'past', (m || !me.seat) && 'can')} disabled=${!m && !!me.seat} onClick=${() => tap(m)} aria-label=${m ? `${seat} 号 ${m.name}${tag ? `，${tag}` : ''}` : `${seat} 号空位`}>
       ${m ? html`<${Face} s=${seat} look=${m.on ? '' : 'past'} />` : html`<span class="pic"><${Art} svg=${art.empty(seat)} kind="person" /></span>`}
-      ${tag && html`<em class="tag t">${tag}</em>`}<span class="who"><b class="kz">${seat}</b><span class="t">${m ? m.name : me.seat ? '空位' : '坐这里'}</span></span></button>`;
+      ${tag && html`<em class="tag t">${tag}</em>`}<span class="who"><b class="kz">${seat}</b><${Name} text=${m ? m.name : me.seat ? '空位' : '坐这里'} /></span></button>`;
   };
   const seats = Array.from({ length: room.n }, (_, i) => i + 1);
   const size = Math.min(MAX, Math.max(MIN, count));

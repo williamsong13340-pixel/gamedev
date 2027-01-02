@@ -1,7 +1,7 @@
 // 不联网的两种玩法：一部手机放在桌子中间轮流用；自己先试一局，和电脑大臣玩。整局都在这部手机里算
 import { html, useState, useEffect, useRef, useFresh, store, Sheet, Choice } from './lib.js';
 import * as art from './art.js';
-import { Art, Table } from './table.js';
+import { Art, Table, useGreen } from './table.js';
 import { Over } from './over.js';
 import { Cast, Rules } from './setup.js';
 import { no, who } from './words.js';
@@ -58,8 +58,9 @@ export function SoloSetup({ onStart, onBack }) {
   </main>`;
 }
 
+const Green = () => { useGreen(true); return null; };
 // 传手机：先确认是谁拿着，再给他看
-const Gate = ({ seat, name, why, onOpen }) => { const ready = useFresh(seat); return html`<main class="gate">
+const Gate = ({ seat, name, why, onOpen }) => { const ready = useFresh(seat); useGreen(true); return html`<main class="gate">
   <h1 class="kz">把手机交给</h1>
   <div class="door"><div class="inside"><${Art} svg=${art.person(seat, { sky: 'y' })} kind="fig" /><div class="name"><b class="kz">${no(seat)}</b>${name && html`<p class="t">${name}</p>`}</div></div></div>
   <p class="t">${why}</p>
@@ -81,7 +82,7 @@ export function Solo({ g, touch, onAgain, onSetup }) {
   if (g.over && g.stage === 'over') return html`<${Over} g=${view(g, 0)}><button class="btn" onClick=${onAgain}>再来一局</button><button class="btn bare" onClick=${onSetup}>换人数或名字</button></${Over}>`;
   const put = seat => async (btn, pick) => { answer(g, seat, { id: g.no, btn, pick }, now()); touch(); };
 
-  if (!quiet && id === 'ready') return html`<main class="gate"><h1 class="kz">放回桌子中间</h1><${Art} svg=${art.memorial('back')} kind="paper" /><p class="t">大家一起看颁布的是哪一道。</p>
+  if (!quiet && id === 'ready') return html`<${Green} /><main class="gate"><h1 class="kz">放回桌子中间</h1><${Art} svg=${art.memorial('back')} kind="paper" /><p class="t">大家一起看颁布的是哪一道。</p>
     <div class="acts"><button class="btn wide" onClick=${() => { if (!ready()) return; skip(g, now()); touch(); }}>放好了，翻开</button></div></main>`;
 
   // 要保密的步骤：把手机交给那个人

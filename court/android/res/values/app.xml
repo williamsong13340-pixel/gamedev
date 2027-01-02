@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">谁是奸相</string>
+    <string name="running">谁是奸相正在运行</string>
+    <!-- 从 8180 开始找空着的端口；狼人杀用的是 8080，两个应用可以同时开着 -->
+    <integer name="first_port">8180</integer>
+
+    <!-- 墨、橘红、槐黄：和网页的颜色一样 -->
+    <color name="ground">#1b1110</color>
+    <color name="brand">#ee4c1f</color>
+    <color name="light">#f9b418</color>
+
+    <style name="App" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:statusBarColor">@color/ground</item>
+        <item name="android:navigationBarColor">@color/ground</item>
+        <item name="android:colorPrimary">@color/brand</item>
+        <item name="android:colorPrimaryDark">@color/ground</item>
+        <item name="android:colorAccent">@color/light</item>
+    </style>
+</resources>

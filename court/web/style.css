@@ -35,7 +35,7 @@ h1, h2, h3 { font-size: inherit; font-weight: inherit; }
 /* 墨没吃匀的地方露出纸来。正文在它上面，标题和画在它下面 */
 .app::after, .home::after, .page::after, .over-all::after, .moment::after, .peek-over::after { content: ''; position: absolute; inset: 0; z-index: 5; pointer-events: none; background: url(ink.webp) 0 0 / 256px; }
 .t { position: relative; z-index: 6; }
-[data-scene='room'] .app, .page, .join, .app:has(> .deal), .app:has(> .private), .over-all, .peek-over { --ground: var(--pl-g); }
+[data-scene='room'] .app, .green .app, .page, .over-all, .peek-over { --ground: var(--pl-g); }
 .app > main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 
 /* ---------- 印出来的按钮 ---------- */
@@ -142,7 +142,9 @@ h1, h2, h3 { font-size: inherit; font-weight: inherit; }
 .seat .tag { flex: none; height: 20px; line-height: 17px; font-size: 14px; font-weight: 800; border-top: 3px solid var(--mo); background: var(--zhi); white-space: nowrap; }
 .seat .who { flex: none; display: flex; align-items: center; height: 25px; color: var(--zhi); font-size: 15px; font-weight: 700; white-space: nowrap; }
 .seat .who b { flex: none; min-width: 24px; text-align: center; font-size: 23px; line-height: 25px; color: var(--huang); }
-.seat .who span { flex: 1; overflow: hidden; text-overflow: clip; text-align: left; }
+.seat .nm { flex: 1; min-width: 0; overflow: hidden; text-align: left; }
+.seat .n4 { font-size: 12.5px; letter-spacing: -.3px; }
+.seat .n5 { font-size: 11px; line-height: 1; letter-spacing: -.3px; white-space: normal; word-break: break-all; max-height: 22px; }
 .past .pic, .gone .pic { background: var(--zhi); }
 .held .pic, .held .tag { background: var(--huang); }
 .named .pic, .named .tag { background: var(--hong); }
@@ -151,8 +153,8 @@ h1, h2, h3 { font-size: inherit; font-weight: inherit; }
 .me .who b { color: var(--mo); }
 .seat .know { position: absolute; z-index: 7; top: 0; left: 0; right: 0; font-size: 13px; line-height: 17px; font-weight: 800; background: var(--zhi); border-bottom: 3px solid var(--mo); }
 .seat .tag.good { background: var(--huang); } .seat .tag.bad { background: var(--zi); color: var(--zhi); }
-.tick { flex: none; width: 15px; height: 9px; margin: -4px 7px 0 3px; border: solid var(--huang); border-width: 0 0 4px 4px; transform: rotate(-45deg); }
-.me .tick { border-color: var(--hong); }
+.tick { position: absolute; z-index: 7; top: -4px; right: -4px; width: 26px; height: 26px; background: var(--mo); }
+.tick::after { content: ''; position: absolute; left: 6px; top: 6px; width: 14px; height: 8px; border: solid var(--huang); border-width: 0 0 4px 4px; transform: rotate(-45deg); }
 .can { cursor: pointer; }
 .can .pic { box-shadow: inset 0 0 0 4px var(--zhi); }
 .seat.sel { outline: 4px solid var(--hong); }
@@ -235,7 +237,6 @@ h1, h2, h3 { font-size: inherit; font-weight: inherit; }
 .names b.kz { flex: none; width: 34px; height: 48px; display: grid; place-items: center; background: var(--mo); color: var(--huang); font-size: 22px; }
 .names input { height: 48px; min-width: 0; font-size: 18px; }
 .gate { padding: 10px 8px 6px; gap: 10px; text-align: center; align-items: center; }
-.app:has(> .gate) { --ground: var(--pl-g); }
 .gate h1 { font-size: min(12vw, 48px); }
 .gate .door { width: 100%; max-width: 330px; }
 .gate > .paper { flex: 1 1 0; min-height: 200px; width: 100%; max-height: 380px; position: relative; }
@@ -358,7 +359,7 @@ h1, h2, h3 { font-size: inherit; font-weight: inherit; }
   .many .ring { min-height: 290px; }
   .crowd .ring { min-height: 312px; }
   .crowd .seat { border-width: 3px; }
-  .crowd .who { height: 22px; font-size: 14px; } .crowd .who b { font-size: 20px; line-height: 22px; min-width: 22px; }
+  .crowd .who { height: 22px; font-size: 14px; } .crowd .n4 { font-size: 12px; } .crowd .n5 { font-size: 10.5px; } .crowd .who b { font-size: 20px; line-height: 22px; min-width: 22px; }
   .crowd .side { gap: 4px; }
   .crowd .panel .vote .hint { display: none; }
   .crowd .seals { height: 88px; }
