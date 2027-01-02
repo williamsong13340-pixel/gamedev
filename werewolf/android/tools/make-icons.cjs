@@ -33,7 +33,7 @@ const layers = {
   // Android 6、7 用的普通图标：自己带圆角
   ic_launcher: ['mipmap', ALL, 48, '0 0 48 48', `<clipPath id="r"><rect x="2" y="2" width="44" height="44" rx="10"/></clipPath>
     <g clip-path="url(#r)"><g transform="translate(2 2) scale(${44 / 72}) translate(-18 -18)">${background}${foreground}</g></g>`],
-  ic_stat_wolf: ['drawable', ALL, 24, '0 0 24 24', wolf(0.8, 0.8, 22.4, '#fff')],
+  ic_stat: ['drawable', ALL, 24, '0 0 24 24', wolf(0.8, 0.8, 22.4, '#fff')],
 };
 
 (async () => {

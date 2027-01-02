@@ -196,6 +196,8 @@ export function answer(g, seat, a, now) {
   const b = g.cur;
   if (!b || b.t !== 'ask' || b.no !== a.id) fail('这一步已经过去了');
   const list = b.items[seat];
+  // 票还没亮出来以前，投好的人可以改主意
+  if (b.id === 'vote' && a.k === 'vote' && list && !list.length && ['yes', 'no'].includes(a.btn)) { g.ballot[seat] = a.btn === 'yes' ? 1 : 0; return; }
   if (!list || !list.length) fail('现在不用你操作');
   const it = list[0];
   if (a.k && a.k !== it.k) fail('问题刚刚换了，请再看一眼');
@@ -460,6 +462,7 @@ export function view(g, seat) {
   if (me) {
     v.me = { s: seat, role: me.role, camp: campOf(g, seat), alive: me.alive, mates: mates(g, seat), lone: me.role === 'xiang' && !xiangKnows(g.n), facts: facts(g, seat) };
     const list = b && b.t === 'ask' && !g.over ? b.items[seat] : null;
+    if (b && b.id === 'vote' && seat in g.ballot) v.mine = g.ballot[seat]; // 我投了什么，别人看不到
     if (list && list.length) v.ask = { id: b.no, k: list[0].k, ...ITEM[list[0].k].ask(g, seat, list[0]) };
     if (!me.alive && g.rules.ghost && !end) v.ghost = all(g).map(s => ({ s, role: g.p[s].role }));
   }

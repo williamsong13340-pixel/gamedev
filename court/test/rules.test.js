@@ -195,7 +195,12 @@ test('暂停：停着的时候不能操作，继续以后时间往后延；话�
 });
 test('同时点：上一步的回答不会算到下一步；连点两下只算一次', () => {
   const t = table(); const q = ask(t, 1); answer(t.g, 1, { id: q.id, k: 'name', btn: 'ok', pick: [2] }, t.now); flow(t);
-  assert.throws(() => answer(t.g, 1, { id: q.id, k: 'name', btn: 'ok', pick: [3] }, t.now), /已经过去/); const v = ask(t, 1); act(t, 1, 'yes'); assert.throws(() => answer(t.g, 1, { id: v.id, k: 'vote', btn: 'no' }, t.now), /现在不用你操作/); assert.equal(t.g.ballot[1], 1);
+  assert.throws(() => answer(t.g, 1, { id: q.id, k: 'name', btn: 'ok', pick: [3] }, t.now), /已经过去/); const v = ask(t, 1); act(t, 1, 'yes'); assert.throws(() => answer(t.g, 1, { id: v.id, btn: 'no' }, t.now), /现在不用你操作/); assert.equal(t.g.ballot[1], 1);
+});
+test('票没亮出来以前可以改主意，亮出来以后不行', () => {
+  const t = table(); name(t, 2); const { id } = ask(t, 1); const again = (s, btn) => answer(t.g, s, { id, k: 'vote', btn, pick: [] }, t.now);
+  act(t, 1, 'yes'); assert.equal(view(t.g, 1).mine, 1); assert.equal(view(t.g, 2).mine, undefined); assert.equal(view(t.g, 0).mine, undefined); again(1, 'no'); assert.equal(view(t.g, 1).mine, 0); assert.equal(t.g.ballot[1], 0); assert.deepEqual(view(t.g, 0).done, [1]); assert.throws(() => again(1, 'ok'), GameError); assert.throws(() => again(0, 'no'), GameError);
+  for (const s of [2, 3, 4, 5, 6]) act(t, s, 'yes'); assert.equal(t.g.past[0].votes[1], 0); assert.throws(() => again(1, 'yes'), /已经过去/);
 });
 test('乱写的回答一律不收', () => {
   const t = table(); const { id } = ask(t, 1);

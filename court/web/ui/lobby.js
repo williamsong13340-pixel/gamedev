@@ -1,0 +1,157 @@
+// 进房间之前和等人的时候：首页、加入、等候室
+import { html, cls, useState, useEffect, useMemo, store, native, toast, Sheet } from './lib.js';
+import * as art from './art.js';
+import { Art } from './table.js';
+import { Cast, HowTo, Rules, Help } from './setup.js';
+import { post, net } from './net.js';
+import { configure } from '../core/config.js';
+import { MIN, MAX } from '../core/cards.js';
+import qrcode from '../vendor/qrcode.js';
+
+// ---------- 二维码 ----------
+export function QR({ text }) {
+  const [n, d] = useMemo(() => {
+    const q = qrcode(0, 'M');
+    q.addData(text);
+    q.make();
+    const k = q.getModuleCount();
+    let p = '';
+    for (let r = 0; r < k; r++) for (let c = 0; c < k; c++) {
+      let w = 0;
+      while (c + w < k && q.isDark(r, c + w)) w++;
+      if (w) { p += `M${c} ${r}h${w}v1h-${w}z`; c += w; }
+    }
+    return [k, p];
+  }, [text]);
+  return html`<svg class="qr" viewBox=${`-3 -3 ${n + 6} ${n + 6}`} role="img" aria-label=${`二维码：${text}`} shape-rendering="crispEdges"><rect x="-3" y="-3" width=${n + 6} height=${n + 6} fill="#fff" /><path d=${d} fill="#1a1512" /></svg>`;
+}
+
+// ---------- 首页 ----------
+export function Home({ mode, saved, onNew, onJoin, onSolo, onTry, onResume, onBook, onHelp }) {
+  const server = mode === 'server';
+  return html`<main class="home">
+    <${Art} svg=${art.hero()} kind="hero" />
+    <div class="title"><h1>谁是奸相</h1><p>手机当主持，五到十个人就能玩</p></div>
+    <div class="acts col">
+      ${saved && html`<button class="btn" onClick=${onResume}>继续上一局</button>`}
+      ${server && html`<button class=${cls('btn', saved && 'line')} onClick=${onNew}>开房间，每人一部手机</button>`}
+      ${server && !native && html`<button class="btn line" onClick=${onJoin}>加入房间</button>`}
+      <button class=${cls('btn', (saved || server) && 'line')} onClick=${onSolo}>${server ? '只用一部手机玩' : '开始，一部手机轮流用'}</button>
+      <button class="btn line" onClick=${onTry}>自己先试一局，和电脑玩</button>
+    </div>
+    <nav><button onClick=${onBook}>怎么玩</button><button onClick=${onHelp}>${server ? '手机怎么连' : '想每人用自己的手机？'}</button></nav>
+  </main>`;
+}
+
+const NameBox = ({ value, set, onEnter }) => html`<label class="field"><span>你的名字</span><input value=${value} maxlength="8" autocomplete="off" enterkeyhint="done" placeholder="最多 8 个字" onInput=${e => set(e.target.value)} onKeyDown=${e => { if (e.key === 'Enter') onEnter(); }} /></label>`;
+
+export function NameSheet({ title, ok, was, onOk, onClose }) {
+  const [name, setName] = useState(was || store.get('name', ''));
+  const go = () => { const v = name.trim(); if (!v) { toast('先写个名字'); return; } store.set('name', v); onOk(v); };
+  return html`<${Sheet} title=${title} onClose=${onClose}><${NameBox} value=${name} set=${setName} onEnter=${go} /><div class="acts"><button class="btn" onClick=${go}>${ok}</button></div></${Sheet}>`;
+}
+
+export function Join({ code: first, onIn, onBack }) {
+  const [code, setCode] = useState(first || '');
+  const [name, setName] = useState(store.get('name', ''));
+  const [seats, setSeats] = useState(null);
+  const [same, setSame] = useState(false); // 房间里已经有人叫这个名字
+  const [busy, setBusy] = useState(false);
+  const go = async (seat, me, watch) => {
+    if (!/^\d{4}$/.test(code)) { toast('房间号是 4 位数字'); return; }
+    const v = name.trim();
+    if (!v) { toast('先写个名字'); return; }
+    store.set('name', v);
+    setBusy(true);
+    try {
+      const d = await post('/api/join', { r: code, name: v, seat, me, watch });
+      if (d.busy) setSeats(d.seats); else if (d.same) setSame(true); else onIn(d);
+    } catch (e) { toast(e.message); }
+    setBusy(false);
+  };
+  return html`<main class="home join">
+    <${Art} svg=${art.seal()} kind="emblem" />
+    ${seats ? html`<div class="title"><h1>这局已经开始</h1><p>你是哪一位？房主同意以后就能接着玩。名单里没有你，就点最下面的“旁观”。</p></div>
+      <div class="acts col">${[...seats].sort((a, b) => (b.name === name.trim()) - (a.name === name.trim()) || a.on - b.on).map(x => html`<button class=${cls('btn', x.name !== name.trim() && 'line')} disabled=${busy} onClick=${() => go(x.s)}>${x.s} 号 ${x.name}${x.on ? '' : '（掉线了）'}</button>`)}<button class="btn text" disabled=${busy} onClick=${() => go(0, false, true)}>名单里没有我，先旁观</button></div>`
+    : same ? html`<div class="title"><h1>已经有一位${name.trim()}</h1><p>是你换了手机，或者换了浏览器吗？</p></div>
+      <div class="acts col"><button class="btn" disabled=${busy} onClick=${() => go(0, true)}>是我，接着用原来的座位</button><button class="btn line" onClick=${() => { setSame(false); setName(''); }}>不是我，换个名字</button></div>`
+    : html`<div class="title"><h1>加入房间</h1></div><div class="form">
+      ${!first && html`<label class="field"><span>房间号</span><input value=${code} inputmode="numeric" maxlength="4" autocomplete="off" placeholder="4 位数字" onInput=${e => setCode(e.target.value.replace(/\D/g, ''))} /></label>`}
+      <${NameBox} value=${name} set=${setName} onEnter=${() => go()} />
+      <button class="btn wide" disabled=${busy} onClick=${() => go()}>加入</button></div>`}
+    <nav><button onClick=${onBack}>回首页</button></nav>
+  </main>`;
+}
+
+// ---------- 朋友要扫的地址 ----------
+export function useAddress(active) {
+  const [d, set] = useState(null);
+  const [i, setI] = useState(0);
+  useEffect(() => {
+    if (!active) return undefined;
+    let live = true;
+    const ask = () => net().then(x => { if (live) set(x); }).catch(() => {});
+    ask();
+    const t = setInterval(ask, 4000);
+    return () => { live = false; clearInterval(t); };
+  }, [active]);
+  const local = /^(localhost|127\.|\[::1\])/.test(location.host);
+  const urls = d && d.urls && d.urls.length ? d.urls : [];
+  const list = local ? urls : [location.origin, ...urls.filter(u => u !== location.origin)];
+  const k = list.length ? i % list.length : 0;
+  return { url: list[k] || '', more: list.length > 1, next: () => setI(i + 1), ready: !!d || !local };
+}
+
+// ---------- 等候室 ----------
+// 座位跟着人数走：来一个人多一个座位，走一个人后面的往前挪
+export function Lobby({ s, run, start }) {
+  const { room } = s;
+  const { me, host } = room;
+  const [sheet, setSheet] = useState('');
+  const [out, setOut] = useState(null);
+  const addr = useAddress(host);
+  const link = addr.url ? `${addr.url}/?r=${room.code}` : '';
+  const at = seat => room.members.find(m => m.seat === seat);
+  const count = room.members.filter(m => m.seat).length;
+  const missing = Math.max(0, MIN - count);
+  const idle = room.members.filter(m => !m.seat);
+  const half = Math.ceil(room.n / 2);
+  const tap = m => { if (!m) { if (!me.seat) run('sit', { seat: count + 1 }); } else if (m.id === me.id) setSheet('name'); else if (host || me.seat) setOut(m); else toast('这个座位有人了'); };
+  const Chair = seat => {
+    const m = at(seat);
+    return html`<button key=${seat} class=${cls('seat', m || !me.seat ? 'can' : '', !m && 'empty', m && m.id === me.id && 'me', m && !m.on && 'dead')} disabled=${!m && !!me.seat} onClick=${() => tap(m)} aria-label=${m ? `${seat} 号 ${m.name}` : `${seat} 号空位`}>
+      <span class="no"><b>${seat}</b></span><span class="nm">${m ? m.name : me.seat ? '空位' : '坐这里'}</span>
+      <span class="tags">${m && (!m.on ? html`<i class="mute">掉线</i>` : m.host ? html`<i>房主</i>` : null)}</span></button>`;
+  };
+  const seats = Array.from({ length: room.n }, (_, i) => i + 1);
+  return html`<main class=${cls('table', 'lobby', room.n > 6 && 'many', room.n > 8 && 'crowd')}>
+    <div class="ring">
+      <div class="side left">${seats.slice(0, half).map(Chair)}</div>
+      <div class="mid">
+        ${host ? (link ? html`<button class="scan" onClick=${() => setSheet('qr')} aria-label="放大二维码"><${QR} text=${link} /></button><p class="said">用相机扫码入座</p>`
+          : html`<p class="said">${addr.ready ? '还没有网络。请打开热点，或者连上 WiFi。' : '正在找网络'}</p>`)
+          : html`<p class="code"><b>${room.code}</b><span>房间号</span></p><p class="said">${missing ? `还差 ${missing} 个人` : `等 ${room.hostName}开始`}</p>`}
+      </div>
+      <div class="side right">${seats.slice(half).reverse().map(Chair)}</div>
+    </div>
+    <div class="panel">
+      <p class="hint">按大家坐的顺序排好座位，点别人可以和他换。${idle.length ? `没有座位：${idle.map(m => m.name).join('、')}。` : ''}</p>
+      ${host && html`<p class="addr"><b>${addr.url.replace('http://', '') || '没有地址'}</b><span>房间号 ${room.code}</span>
+        ${addr.more && html`<button onClick=${addr.next}>换一个地址</button>`}<button onClick=${() => setSheet('help')}>连不上？</button></p>`}
+      ${native && host && html`<div class="row"><button class="btn line small" onClick=${() => native.openHotspotSettings()}>打开热点</button><button class="btn line small" onClick=${() => native.openWifiSettings()}>选 WiFi</button></div>`}
+      <section class="cfg"><p><b>${Math.max(MIN, count)} 个人玩</b><button onClick=${() => setSheet('how')}>怎么玩</button>${host && html`<button onClick=${() => setSheet('rules')}>规则</button>`}</p><${Cast} n=${Math.min(MAX, Math.max(MIN, count))} /></section>
+      ${host ? html`<button class="btn wide" disabled=${!!missing} onClick=${start}>${missing ? `还差 ${missing} 个人` : `${count} 个人，开始`}</button>
+        <button class="btn text" onClick=${() => (me.seat || count < MAX ? run('sit', { seat: me.seat ? 0 : count + 1 }) : toast('座位满了'))}>${me.seat ? '我不玩，只开房间' : '我也要坐一个座位'}</button>`
+        : html`<p class="idle">${me.seat ? `你坐 ${me.seat} 号。等 ${room.hostName}开始。` : count < MAX ? '你现在是旁观。点空位坐下。' : '座位满了，你先旁观。'}</p>`}
+    </div>
+    ${sheet === 'qr' && html`<${Sheet} title=${`房间 ${room.code}`} onClose=${() => setSheet('')}><div class="qr-big"><${QR} text=${link} /></div><p class="lead">${link}</p><p class="hint">先连上同一个热点或 WiFi，再用手机相机扫。</p></${Sheet}>`}
+    ${sheet === 'help' && html`<${Help} onClose=${() => setSheet('')} />`}
+    ${sheet === 'how' && html`<${HowTo} n=${Math.min(MAX, Math.max(MIN, count))} onClose=${() => setSheet('')} />`}
+    ${sheet === 'rules' && html`<${Rules} rules=${room.rules} set=${rules => { run('setup', { rules }); store.set('rules', configure(room.rules, rules)); }} onClose=${() => setSheet('')} />`}
+    ${sheet === 'name' && html`<${NameSheet} title="改名字" ok="好" was=${me.name} onOk=${name => { run('name', { name }); setSheet(''); }} onClose=${() => setSheet('')} />`}
+    ${out && html`<${Sheet} title=${`${out.seat} 号 ${out.name}`} onClose=${() => setOut(null)}><div class="acts col">
+      ${!!me.seat && html`<button class="btn" onClick=${() => { setOut(null); run('sit', { seat: out.seat, swap: out.id }); }}>和他换座位</button>`}
+      ${host && html`<button class="btn line" onClick=${() => { setOut(null); run('kick', { id: out.id }); }}>请他离开</button>`}</div>
+      ${host && html`<p class="hint">离开以后，可以重新扫码进来。</p>`}</${Sheet}>`}
+  </main>`;
+}

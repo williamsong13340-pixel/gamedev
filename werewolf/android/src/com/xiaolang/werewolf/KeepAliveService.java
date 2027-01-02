@@ -43,9 +43,9 @@ public final class KeepAliveService extends Service {
         Intent open = new Intent(this, MainActivity.class)
                 .setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         Notification.Builder b = new Notification.Builder(this)
-                .setSmallIcon(R.drawable.ic_stat_wolf)
-                .setColor(0xff17336b)
-                .setContentTitle("狼人杀法官正在运行")
+                .setSmallIcon(R.drawable.ic_stat)
+                .setColor(getColor(R.color.brand))
+                .setContentTitle(getString(R.string.running))
                 .setContentText("点这里回到游戏")
                 .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE))
                 .setShowWhen(false)

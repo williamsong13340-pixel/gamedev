@@ -79,3 +79,32 @@ export function decide(v, r) {
     default: return { btn: ask.btns[0].id };
   }
 }
+
+// ---------- 电脑大臣说的话 ----------
+// 奏折颁布以后，掌印的人和宰相会说自己看到了什么。忠臣说真话；奸党做了手脚就说谎
+const pile = cards => {
+  const good = cards.filter(c => c === 'good').length;
+  const all = ['', '一道', '两道', '三道'];
+  if (!good || good === cards.length) return `${all[cards.length]}${good ? '良策' : '奸计'}`;
+  return `${all[good]}良策和${all[cards.length - good]}奸计`;
+};
+// 返回 [{ s, text }]。evil(s) 说明这个座位是不是奸党；me 是真人的座位，不替他说话
+export function claims(e, evil, me, r) {
+  const x = e.secret;
+  const out = [];
+  if (!x || !e.kind || e.chaos) return out;
+  if (e.power && e.power.s && x.camp) {
+    if (e.chair !== me) {
+      const lie = evil(e.chair) && (x.camp === 'bad' || r() < 0.5);
+      const bad = lie ? x.camp !== 'bad' : x.camp === 'bad';
+      out.push({ s: e.chair, text: `我查了 ${e.power.s} 号，他是${bad ? '奸党的人' : '忠臣'}。` });
+    }
+    return out;
+  }
+  if (e.kind !== 'bad') return out;
+  const hid = x.cards[x.held] === 'good'; // 掌印的人压下了良策
+  const chose = x.hand.includes('good'); // 宰相手里有良策，却颁布了奸计
+  if (e.chair !== me) out.push({ s: e.chair, text: evil(e.chair) && hid ? `我抽到${pile(['bad', 'bad', 'bad'])}。` : chose ? `我抽到${pile(x.cards)}，给了他一道良策！` : `我抽到${pile(x.cards)}。` });
+  if (e.aide !== me) out.push({ s: e.aide, text: chose ? (evil(e.aide) ? '给我的两道都是奸计。' : '我选错了。') : '给我的两道都是奸计。' });
+  return out;
+}

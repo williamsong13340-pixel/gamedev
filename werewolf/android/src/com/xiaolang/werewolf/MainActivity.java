@@ -27,7 +27,6 @@ import java.util.regex.Pattern;
 /** 法官手机的界面：全屏显示本机服务器上的游戏页面。 */
 public final class MainActivity extends Activity implements Host.Listener {
 
-    private static final int NIGHT = 0xff0f2147;
     private static final int OLDEST_CHROME = 88; // 页面排版用到的 inset 和 aspect-ratio 从这一版才有
     private static final String NOTIFY = "android.permission.POST_NOTIFICATIONS";
 
@@ -41,7 +40,7 @@ public final class MainActivity extends Activity implements Host.Listener {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         root = new FrameLayout(this);
-        root.setBackgroundColor(NIGHT);
+        root.setBackgroundColor(getColor(R.color.ground));
         setContentView(root);
         Host.start(this, this);
     }
@@ -50,7 +49,7 @@ public final class MainActivity extends Activity implements Host.Listener {
     public void onHostReady(String origin) {
         if (isFinishing() || isDestroyed()) return;
         if (origin == null) {
-            giveUp("没能启动：手机上 8080 到 8090 端口都被别的应用占用了。请重启手机再试。");
+            giveUp("没能启动：要用的端口都被别的应用占用了。请重启手机再试。");
             return;
         }
         this.origin = origin;
@@ -97,7 +96,7 @@ public final class MainActivity extends Activity implements Host.Listener {
             return;
         }
         String home = origin + "/?app=1";
-        web.setBackgroundColor(NIGHT);
+        web.setBackgroundColor(getColor(R.color.ground));
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);

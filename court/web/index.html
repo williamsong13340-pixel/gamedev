@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="zh-CN" translate="no" data-scene="home">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<title>谁是奸相</title>
+<meta name="claude:search" content="谁是奸相：五到十个人面对面玩的身份推理游戏，手机当主持。皇上病了，大臣们轮流掌印，忠臣找出奸相，奸党推行奸计。自动发身份、投票、发奏折、判胜负，有中文配音，也可以自己先和电脑试一局。">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#7a1f1a">
+<script>
+// 信号不好，有文件没下载下来：自动再试几次
+function again() {
+  var n = 9;
+  try { n = +sessionStorage.getItem('ct.again') || 0; sessionStorage.setItem('ct.again', n + 1); } catch (e) { /* 不让存就不自动重试，用户可以自己点 */ }
+  if (n < 5) setTimeout(function () { location.reload(); }, 800 + n * 800);
+}
+</script>
+<link rel="stylesheet" href="style.css" onerror="again()">
+</head>
+<body>
+<div id="app"><p class="boot">正在打开。<br>如果一直停在这里，<button onclick="location.reload()">再试一次</button>，或者换 Chrome、Safari 打开。</p></div>
+<script type="module" src="app.js" onerror="again()"></script>
+</body>
+</html>

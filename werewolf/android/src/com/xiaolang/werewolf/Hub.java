@@ -112,7 +112,7 @@ final class Hub implements HttpServer.ApiHandler {
     /** 在连接线程里调用，等到网页回答为止。 */
     @Override
     public HttpServer.Reply handle(HttpServer.Request request) throws InterruptedException {
-        if (!ready.await(READY_WAIT_MS, TimeUnit.MILLISECONDS)) return error(503, "法官的手机还在启动，请等几秒");
+        if (!ready.await(READY_WAIT_MS, TimeUnit.MILLISECONDS)) return error(503, "开房间的手机还在启动，请等几秒");
         String id = Long.toString(lastId.incrementAndGet());
         final BlockingQueue<HttpServer.Reply> box = new ArrayBlockingQueue<HttpServer.Reply>(1);
         waiting.put(id, box);
@@ -126,7 +126,7 @@ final class Hub implements HttpServer.ApiHandler {
                 }
             });
             HttpServer.Reply reply = box.poll(REPLY_WAIT_MS, TimeUnit.MILLISECONDS);
-            return reply != null ? reply : error(504, "法官的手机没有回应，请再试一次");
+            return reply != null ? reply : error(504, "开房间的手机没有回应，请再试一次");
         } finally {
             waiting.remove(id);
         }

@@ -3,6 +3,7 @@
 #   默认            用 ../web 打一次包；测试 HTTP 服务器、网卡挑选规则、真浏览器里的 hub.html；
 #                   再让 12 部"手机"连上真正的游戏，打完一整局（一共约两分钟）
 #   --robolectric   再用 Robolectric 在 Android 6 和 13 的系统代码上启动真正的界面和服务（第一次要下载约 400 MB）
+# 别的游戏也能用这套外壳和测试：court/android/test/run.sh 换掉网页、名字和最后那个“打完一整局”的测试。
 # 下载的东西放在 WEREWOLF_CACHE（默认 ~/.werewolf/cache），不放进仓库。
 set -euo pipefail
 
@@ -39,7 +40,7 @@ JAVA=(java -cp "$CLASSES:$APP/classes:$APP/stubs:$CACHE/$JSON.jar:$PLATFORM")
 "${JAVA[@]}" com.xiaolang.werewolf.NetInfoTest
 node "$HERE/http.test.mjs" "${JAVA[@]}" com.xiaolang.werewolf.DesktopServer
 node "$HERE/hub.test.mjs" "$HERE/web-stub" "${JAVA[@]}" com.xiaolang.werewolf.DesktopServer
-node "$HERE/web.test.mjs" "$APP/assets/web" "${JAVA[@]}" com.xiaolang.werewolf.DesktopServer
+node "${WEREWOLF_GAME_TEST:-$HERE/web.test.mjs}" "$APP/assets/web" "${JAVA[@]}" com.xiaolang.werewolf.DesktopServer
 
 [ "${1:-}" = --robolectric ] || exit 0
 
@@ -52,8 +53,10 @@ done
 R="$WEREWOLF_BUILD_DIR/robolectric"
 rm -rf "$R"; mkdir -p "$R/classes/com/android/tools" "$R/placeholders"
 python3 -I "$HERE/robolectric/placeholders.py" "$R/placeholders" "$PLATFORM" "$LIBS"/{robolectric,shadows-framework,shadowapi}-*.jar
+read -r id _ <<<"${WEREWOLF_AS:-com.xiaolang.werewolf}" # 换了应用编号的话，清单里的类名要写全，和 aapt 做的一样
+sed -e 's/android:name="\./android:name="com.xiaolang.werewolf./' -e "s/package=\"com.xiaolang.werewolf\"/package=\"$id\"/" "$HERE/../AndroidManifest.xml" > "$R/AndroidManifest.xml"
 cat > "$R/classes/com/android/tools/test_config.properties" <<PROPERTIES
-android_merged_manifest=$HERE/../AndroidManifest.xml
+android_merged_manifest=$R/AndroidManifest.xml
 android_resource_apk=$APP/app.zip
 android_merged_assets=$APP/assets
 android_custom_package=com.xiaolang.werewolf

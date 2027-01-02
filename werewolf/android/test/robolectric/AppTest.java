@@ -100,7 +100,10 @@ public class AppTest {
 
     @Test
     public void showsTheJudgePage() {
-        assertTrue(shadowOf(page()).getLastLoadedUrl().matches("http://127\\.0\\.0\\.1:80[89][0-9]/\\?app=1"));
+        int first = activity.getResources().getInteger(R.integer.first_port);
+        int port = Uri.parse(shadowOf(page()).getLastLoadedUrl()).getPort();
+        assertTrue("端口 " + port, port >= first && port <= first + 10);
+        assertEquals("http://127.0.0.1:" + port + "/?app=1", shadowOf(page()).getLastLoadedUrl());
         WebSettings s = page().getSettings();
         assertTrue(s.getJavaScriptEnabled());
         assertTrue(s.getDomStorageEnabled());
@@ -110,8 +113,8 @@ public class AppTest {
         assertEquals(AudioManager.STREAM_MUSIC, activity.getVolumeControlStream());
         int flags = activity.getWindow().getAttributes().flags;
         assertTrue((flags & WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0);
-        assertEquals(0xff0f2147, activity.getWindow().getStatusBarColor());
-        assertEquals(0xff0f2147, activity.getWindow().getNavigationBarColor());
+        assertEquals(activity.getColor(R.color.ground), activity.getWindow().getStatusBarColor());
+        assertEquals(activity.getColor(R.color.ground), activity.getWindow().getNavigationBarColor());
         assertNull("不该弹出警告", ShadowAlertDialog.getLatestAlertDialog());
     }
 
@@ -123,11 +126,11 @@ public class AppTest {
         int handled = ActivityInfo.CONFIG_ORIENTATION | ActivityInfo.CONFIG_SCREEN_SIZE | ActivityInfo.CONFIG_KEYBOARD_HIDDEN
                 | ActivityInfo.CONFIG_UI_MODE | ActivityInfo.CONFIG_LOCALE | ActivityInfo.CONFIG_FONT_SCALE;
         assertEquals(handled, info.configChanges & handled);
-        assertEquals("狼人杀法官", activity.getApplicationInfo().loadLabel(activity.getPackageManager()).toString());
+        assertEquals(activity.getString(R.string.app_name), activity.getApplicationInfo().loadLabel(activity.getPackageManager()).toString());
         assertEquals(33, activity.getApplicationInfo().targetSdkVersion);
         Drawable icon = activity.getDrawable(R.mipmap.ic_launcher);
         assertEquals(Build.VERSION.SDK_INT >= 26 ? "AdaptiveIconDrawable" : "BitmapDrawable", icon.getClass().getSimpleName());
-        assertNotNull(activity.getDrawable(R.drawable.ic_stat_wolf));
+        assertNotNull(activity.getDrawable(R.drawable.ic_stat));
     }
 
     @Test
@@ -153,7 +156,7 @@ public class AppTest {
     @Test
     public void nativeButtonsWork() throws Exception {
         Object app = shadowOf(page()).getJavascriptInterface("AppNative");
-        assertEquals("1.0", ReflectionHelpers.callInstanceMethod(app, "version"));
+        assertEquals(activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName, ReflectionHelpers.callInstanceMethod(app, "version"));
 
         ReflectionHelpers.callInstanceMethod(app, "openHotspotSettings");
         idle();
@@ -379,7 +382,7 @@ public class AppTest {
         KeepAliveService service = Robolectric.buildService(KeepAliveService.class, start).create().get();
         assertEquals(Service.START_NOT_STICKY, service.onStartCommand(start, 0, 1));
         Notification n = shadowOf(service).getLastForegroundNotification();
-        assertEquals("狼人杀法官正在运行", n.extras.getString(Notification.EXTRA_TITLE));
+        assertEquals(activity.getString(R.string.running), n.extras.getString(Notification.EXTRA_TITLE));
         assertTrue((n.flags & Notification.FLAG_ONGOING_EVENT) != 0);
         assertEquals(MainActivity.class.getName(), shadowOf(n.contentIntent).getSavedIntent().getComponent().getClassName());
         if (Build.VERSION.SDK_INT >= 26) assertEquals("running", ReflectionHelpers.callInstanceMethod(n, "getChannelId"));

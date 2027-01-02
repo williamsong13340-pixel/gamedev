@@ -1,17 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- 换一套这里的名字、颜色和图标，就是另一个游戏的应用：见 court/android -->
     <string name="app_name">狼人杀法官</string>
+    <string name="running">狼人杀法官正在运行</string>
+    <integer name="first_port">8080</integer>
 
-    <color name="night">#0f2147</color>
-    <color name="indigo">#17336b</color>
-    <color name="moon">#efe6d0</color>
+    <color name="ground">#0f2147</color>
+    <color name="brand">#17336b</color>
+    <color name="light">#efe6d0</color>
 
     <style name="App" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/night</item>
-        <item name="android:statusBarColor">@color/night</item>
-        <item name="android:navigationBarColor">@color/night</item>
-        <item name="android:colorPrimary">@color/indigo</item>
-        <item name="android:colorPrimaryDark">@color/night</item>
-        <item name="android:colorAccent">@color/moon</item>
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:statusBarColor">@color/ground</item>
+        <item name="android:navigationBarColor">@color/ground</item>
+        <item name="android:colorPrimary">@color/brand</item>
+        <item name="android:colorPrimaryDark">@color/ground</item>
+        <item name="android:colorAccent">@color/light</item>
     </style>
 </resources>

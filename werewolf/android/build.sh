@@ -5,6 +5,8 @@
 # 可选的环境变量：
 #   WEREWOLF_WEB            网页文件夹（默认 ../web），整个放进安装包
 #   WEREWOLF_APK            安装包写到哪里（默认 android/out/werewolf.apk）
+#   WEREWOLF_RES            名字、颜色、图标（默认 android/res）
+#   WEREWOLF_AS             换成另一个应用："应用编号 versionCode versionName"，见 court/android/build.sh
 #   WEREWOLF_BUILD_DIR      中间文件放哪里（默认系统临时目录）
 #   WEREWOLF_KEYSTORE       签名钥匙（默认 ~/.werewolf/keystore.jks，没有就自动生成）
 #   WEREWOLF_KEYSTORE_PASS  钥匙密码（默认 werewolf）
@@ -12,6 +14,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WEB="${WEREWOLF_WEB:-$HERE/../web}"
+RES="${WEREWOLF_RES:-$HERE/res}"
 OUT="${WEREWOLF_APK:-$HERE/out/werewolf.apk}"
 WORK="${WEREWOLF_BUILD_DIR:-${TMPDIR:-/tmp}/werewolf-android}/build"
 KEYSTORE="${WEREWOLF_KEYSTORE:-$HOME/.werewolf/keystore.jks}"
@@ -46,7 +49,12 @@ cp -R "$WEB" "$WORK/assets/web"
 find "$WORK/assets/web" -name '.*' -prune -exec rm -rf {} +
 
 step "资源和网页"
-aapt package -f -m --auto-add-overlay -M "$HERE/AndroidManifest.xml" -S "$HERE/res" -A "$WORK/assets" \
+as=()
+if [ -n "${WEREWOLF_AS:-}" ]; then
+  read -r id code name <<<"$WEREWOLF_AS"
+  as=(--rename-manifest-package "$id" --replace-version --version-code "$code" --version-name "$name")
+fi
+aapt package -f -m --auto-add-overlay "${as[@]}" -M "$HERE/AndroidManifest.xml" -S "$RES" -A "$WORK/assets" \
   -I "$PLATFORM" -J "$WORK/gen" -F "$WORK/app.zip" --ignore-assets '!*~' \
   -0 woff2 -0 woff -0 webp -0 mp3 -0 m4a -0 ogg
 

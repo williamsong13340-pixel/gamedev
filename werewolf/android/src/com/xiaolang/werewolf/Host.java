@@ -30,8 +30,7 @@ import java.util.Set;
 final class Host implements HttpServer.ApiHandler {
 
     static final String TAG = "Werewolf";
-    private static final int FIRST_PORT = 8080;
-    private static final int LAST_PORT = 8090;
+    private static final int MORE_PORTS = 10; // 第一个端口被占用了，再往后试几个
     private static final long AWAY_LIMIT_MS = 2 * 60 * 60 * 1000L;
 
     interface Listener {
@@ -91,12 +90,13 @@ final class Host implements HttpServer.ApiHandler {
     }
 
     private void open() {
+        final int port = app.getResources().getInteger(R.integer.first_port);
         new Thread("host-start") { // 网络操作不能放在主线程
             @Override
             public void run() {
                 boolean ok = true;
                 try {
-                    server.start(FIRST_PORT, LAST_PORT);
+                    server.start(port, port + MORE_PORTS);
                 } catch (IOException e) {
                     Log.e(TAG, "端口都被占用了", e);
                     ok = false;
